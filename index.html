@@ -30,6 +30,13 @@ html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
 .site-foot{margin-top:44px;text-align:center;font-size:.9rem;color:var(--mute)}
 .site-foot a{color:var(--accent);text-decoration:none;font-weight:700}
 .site-foot a:hover{text-decoration:underline}
+.lnk{display:flex;gap:8px;align-items:center;margin:8px 0}
+.lnk input{flex:1;min-width:0;background:#12141c;border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+dialog h3{font-size:.95rem;margin:14px 0 6px}
+.sact{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.srow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.srow a{flex:1;color:var(--ink);font-weight:700;text-decoration:none;overflow-wrap:anywhere}
+.srow a:hover{text-decoration:underline}
 .ro #add,.ro #copy,.ro .x,.ro .im{display:none}
 body{background:var(--bg);color:var(--ink);font-family:var(--font);font-weight:500;line-height:1.4}
 button,input,select{font:inherit;color:inherit}
@@ -131,9 +138,10 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
 
 <main id="editor">
   <header>
-    <h1>Časové bloky</h1>
+    <h1 id="ttl">Časové bloky</h1>
     <button class="btn" id="unlock" hidden>Odemknout úpravy</button>
     <button class="btn" id="adminBtn" hidden>Správa uživatelů</button>
+    <button class="btn" id="schBtn">Rozvrhy</button>
     <button class="btn primary" id="start">Spustit časovač</button>
   </header>
   <div class="note" id="note" hidden></div>
@@ -178,6 +186,20 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
   <div id="tBar"><div id="tFill"></div></div>
 </section>
 
+<dialog id="schDlg">
+  <h2>Rozvrhy</h2>
+  <p>Každý rozvrh má vlastní odkaz a heslo pro úpravy. Kdo má odkaz, rozvrh vidí. Upravovat ho může jen ten, kdo zná heslo.</p>
+  <div id="schCur"></div>
+  <h3>Moje rozvrhy</h3>
+  <div id="schList"></div>
+  <h3>Nový rozvrh</h3>
+  <div class="pfrow"><input id="nsName" placeholder="Název (třeba 5.A nebo Tým Brno)" maxlength="40"><input id="nsPw" type="password" placeholder="Heslo pro úpravy (min. 4 znaky)" maxlength="40" autocomplete="new-password"></div>
+  <div class="pfrow"><button class="btn primary" id="nsCreate">Vytvořit rozvrh</button></div>
+  <div class="pferr" id="nsErr"></div>
+  <div id="nsDone" hidden></div>
+  <div class="foot"><span></span><button class="btn primary" id="schClose">Zavřít</button></div>
+</dialog>
+
 <dialog id="admDlg">
   <h2>Správa uživatelů</h2>
   <p>Profily vytvořené přes „Můj rozvrh“. PIN nikdo nevidí, ale můžeš nastavit nový nebo profil smazat.</p>
@@ -203,6 +225,9 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
 
 <script>
 const KEY='casove-bloky-v1';
+const T=(new URLSearchParams(location.search).get('t')||'').toLowerCase();   /* odkaz dalšího rozvrhu */
+const SKEY=T?KEY+'-t-'+T:KEY;
+let schedName='',missing=false;
 const DAYS=['Pondělí','Úterý','Středa','Čtvrtek','Pátek','Sobota','Neděle'];
 const SHORT=['Po','Út','St','Čt','Pá','So','Ne'];
 const PAL=['#3b82f6','#10b981','#f59e0b','#ec4899','#8b5cf6','#ef4444','#14b8a6','#f97316'];
@@ -214,6 +239,7 @@ const secs=t=>{const [h,m]=t.split(':').map(Number);return h*3600+m*60};
 const esc=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 
 function defaults(){
+  if(T)return {days:[[],[],[],[],[],[],[]],sound:false,imgs:{}};
   const work=()=>[
     {id:uid(),name:'Ranní příprava',start:'07:00',end:'08:00',color:PAL[2]},
     {id:uid(),name:'Hluboká práce',start:'08:00',end:'10:30',color:PAL[0]},
@@ -225,10 +251,10 @@ function defaults(){
   return {days:[work(),work(),work(),work(),work(),[],[]],sound:false,imgs:{}};
 }
 let state;
-try{state=JSON.parse(localStorage.getItem(KEY));}catch(e){}
+try{state=JSON.parse(localStorage.getItem(SKEY));}catch(e){}
 if(!state||!Array.isArray(state.days)||state.days.length!==7)state=defaults();
 let assets=null,canWrite=true,saveT=null,pushing=false,pendingPush=false,pw=null,locked=false;
-try{pw=localStorage.getItem(KEY+'-pw');}catch(e){}
+try{pw=localStorage.getItem(SKEY+'-pw');}catch(e){}
 let view='shared',mine=null;
 try{mine=JSON.parse(localStorage.getItem(KEY+'-mine'));}catch(e){}
 if(!Array.isArray(mine)||mine.length!==7)mine=[[],[],[],[],[],[],[]];
@@ -244,19 +270,19 @@ function save(){
     if(profile){mPending=true;clearTimeout(mT);mT=setTimeout(pushMine,700);}
     return true;
   }
-  try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}   /* lokální kopie */
+  try{localStorage.setItem(SKEY,JSON.stringify(state));}catch(e){}   /* lokální kopie */
   if(canWrite){pendingPush=true;clearTimeout(saveT);saveT=setTimeout(push,600);}
   return true;
 }
 function api(body){
-  return fetch('/api/schedule',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,password:pw})}:{cache:'no-store'});
+  return fetch('/api/schedule'+(T?'?t='+encodeURIComponent(T):''),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,t:T,password:pw})}:{cache:'no-store'});
 }
 async function push(){
   if(pushing){saveT=setTimeout(push,300);return;}
   pushing=true;pendingPush=false;
   try{
     const r=await api({days:state.days});
-    if(r.status===401){canWrite=false;pw=null;try{localStorage.removeItem(KEY+'-pw');}catch(e){}setRO();}
+    if(r.status===401){canWrite=false;pw=null;try{localStorage.removeItem(SKEY+'-pw');}catch(e){}setRO();}
     else if(!r.ok)note('Nepodařilo se uložit. Zkus to za chvíli znovu.');
     else{const j=await r.json().catch(()=>({}));known=Math.max(known,j.updated||0);}
   }catch(e){note('Nepodařilo se uložit, zkontroluj připojení.');}
@@ -540,7 +566,7 @@ function closeTimer(){
   if(wake){wake.release().catch(()=>{});wake=null;}
   $('timer').classList.remove('on','show','blink');
   $('editor').style.display='';
-  document.title='Časové bloky';
+  document.title=T&&schedName?schedName:'Časové bloky';
   render();
 }
 function pokeUI(){
@@ -570,10 +596,13 @@ function setRO(){
   document.body.classList.toggle('ro',!can());
   $('unlock').hidden=can()||!locked;
   $('adminBtn').hidden=!(profile&&profile.admin);
+  $('ttl').textContent=T?(schedName||'Rozvrh'):'Časové bloky';
+  if(T&&schedName)document.title=schedName;
+  document.querySelector('#seg [data-v=shared]').textContent=T?(schedName||'Rozvrh'):'Sdílený rozvrh';
   document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('sel',b.dataset.v===view));
   $('pf').hidden=view!=='mine';$('pfOut').hidden=!!profile;$('pfIn').hidden=!profile;
   $('pfWho').textContent=profile?profile.name:'';
-  note(view==='mine'
+  note(missing&&view!=='mine'?'Tenhle rozvrh neexistuje nebo byl smazán.':view==='mine'
     ?(profile?'Můj rozvrh: uložený v tvém profilu, máš ho na všech zařízeních.':'Můj rozvrh: zatím jen v tomto prohlížeči.')+' Přidá se ke sdílenému a při překrytí má přednost.'
     :canWrite?'Sdílený rozvrh: změny uvidí všichni během několika sekund.':'Sdílený rozvrh jen pro čtení. Pro úpravy klikni na „Odemknout úpravy“.');
   render();
@@ -647,11 +676,93 @@ $('pfOutBtn').onclick=()=>{
   mine=[[],[],[],[],[],[],[]];setRO();
 };
 
+/* ---------- Více rozvrhů ---------- */
+const sch=$('schDlg'),base=location.origin+location.pathname;
+const urlFor=t=>t?base+'?t='+t:base;
+const knownList=()=>{try{return JSON.parse(localStorage.getItem(KEY+'-known'))||[];}catch(e){return [];}};
+function remember(t,name){
+  const l=knownList().filter(x=>x.t!==t);l.unshift({t,name});
+  try{localStorage.setItem(KEY+'-known',JSON.stringify(l.slice(0,30)));}catch(e){}
+}
+function forget(t){try{localStorage.setItem(KEY+'-known',JSON.stringify(knownList().filter(x=>x.t!==t)));}catch(e){}}
+async function copyText(t){try{await navigator.clipboard.writeText(t);alert('Odkaz je zkopírovaný.');}catch(e){prompt('Zkopíruj si odkaz:',t);}}
+function mkb(t,fn,cls){const b=document.createElement('button');b.className='btn'+(cls?' '+cls:'');b.textContent=t;b.onclick=fn;return b;}
+function linkRow(url){
+  const d=document.createElement('div');d.className='lnk';
+  const i=document.createElement('input');i.readOnly=true;i.value=url;i.onfocus=()=>i.select();
+  d.append(i,mkb('Kopírovat',()=>copyText(url)));return d;
+}
+function schDraw(){
+  const cur=$('schCur');cur.textContent='';
+  const h=document.createElement('div');h.innerHTML='<b></b>';
+  h.firstChild.textContent='Právě otevřeno: '+(T?(schedName||'Rozvrh'):'Hlavní rozvrh');
+  cur.append(h,linkRow(urlFor(T)));
+  if(T&&canWrite){
+    const a=document.createElement('div');a.className='sact';
+    a.append(
+      mkb('Přejmenovat',async()=>{
+        const n=prompt('Nový název rozvrhu:',schedName);if(!n)return;
+        const r=await api({action:'update',newName:n});const j=await r.json().catch(()=>({}));
+        if(!r.ok){alert(j.error||'Nepodařilo se přejmenovat.');return;}
+        schedName=j.name;remember(T,schedName);setRO();schDraw();
+      }),
+      mkb('Změnit heslo',async()=>{
+        const n=prompt('Nové heslo pro úpravy (4 až 40 znaků):');if(!n)return;
+        const r=await api({action:'update',newPassword:n});const j=await r.json().catch(()=>({}));
+        if(!r.ok){alert(j.error||'Nepodařilo se změnit heslo.');return;}
+        pw=n;try{localStorage.setItem(SKEY+'-pw',n);}catch(e){}alert('Heslo je změněné. Ostatním, kdo ho měli, přestane platit.');
+      }),
+      mkb('Smazat rozvrh',async()=>{
+        if(!confirm('Opravdu smazat rozvrh „'+schedName+'“ i s jeho bloky? Nejde to vrátit.'))return;
+        const r=await api({action:'delete'});
+        if(!r.ok){alert('Nepodařilo se smazat.');return;}
+        forget(T);try{localStorage.removeItem(SKEY);localStorage.removeItem(SKEY+'-pw');}catch(e){}
+        location.href=base;
+      }));
+    cur.append(a);
+  }else if(T){
+    const n=document.createElement('p');n.textContent='Pro úpravy tohoto rozvrhu klikni na „Odemknout úpravy“ a zadej jeho heslo.';cur.append(n);
+  }
+  const list=$('schList');list.textContent='';
+  const items=[{t:'',name:'Hlavní rozvrh'},...knownList()];
+  items.forEach(x=>{
+    const r=document.createElement('div');r.className='srow';
+    const a=document.createElement('a');a.href=urlFor(x.t);a.textContent=x.name+(x.t===T?' (otevřeno)':'');
+    r.append(a);
+    if(x.t)r.append(mkb('×',()=>{forget(x.t);schDraw();},'x'));
+    list.append(r);
+  });
+}
+$('schBtn').onclick=()=>{$('nsErr').textContent='';$('nsDone').hidden=true;schDraw();sch.showModal();};
+$('schClose').onclick=()=>sch.close();
+$('nsCreate').onclick=async()=>{
+  const name=$('nsName').value.trim(),pwd=$('nsPw').value,err=t=>{$('nsErr').textContent=t;};
+  err('');$('nsDone').hidden=true;
+  if(name.length<2){err('Napiš název rozvrhu (aspoň 2 znaky).');return;}
+  if(pwd.length<4){err('Heslo musí mít aspoň 4 znaky.');return;}
+  $('nsCreate').disabled=true;
+  try{
+    const r=await fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'create',name,password:pwd})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){err(j.error||'Rozvrh se nepodařilo vytvořit.');return;}
+    try{localStorage.setItem(KEY+'-t-'+j.slug+'-pw',pwd);}catch(e){}   /* tvůrce zůstane odemčený */
+    remember(j.slug,j.name);
+    const d=$('nsDone');d.textContent='';d.hidden=false;
+    const b=document.createElement('div');b.innerHTML='<b></b>';b.firstChild.textContent='Hotovo! Odkaz pro ostatní:';
+    const go=mkb('Otevřít nový rozvrh',()=>{location.href=urlFor(j.slug);},'primary');
+    const w=document.createElement('p');w.textContent='Heslo si zapamatuj. Odkaz pošli lidem, kteří mají rozvrh jen vidět. Heslo dej jen těm, kdo ho mají upravovat.';
+    d.append(b,linkRow(urlFor(j.slug)),w,go);
+    $('nsName').value='';$('nsPw').value='';
+    schDraw();
+  }catch(e){err('Nepodařilo se spojit se serverem.');}
+  finally{$('nsCreate').disabled=false;}
+};
+
 /* ---------- Správa uživatelů ---------- */
 const adm=$('admDlg');
 const aapi=b=>fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...b,as:profile&&profile.name,pin:profile&&profile.pin})});
-async function admLoad(){
-  const box=$('admList');box.textContent='Načítám…';
+async function admUsers(box){
+  box.textContent='Načítám…';
   try{
     const r=await aapi({action:'list'});
     const j=await r.json().catch(()=>({}));
@@ -679,33 +790,62 @@ async function admLoad(){
     });
   }catch(e){box.textContent='Nepodařilo se spojit se serverem.';}
 }
+async function admSch(box){
+  try{
+    const r=await aapi({action:'listsch'});const j=await r.json().catch(()=>({}));
+    if(!r.ok)return;
+    const h=document.createElement('h3');h.textContent='Rozvrhy ('+j.schedules.length+')';box.appendChild(h);
+    if(!j.schedules.length){const e=document.createElement('div');e.textContent='Zatím žádné další rozvrhy.';box.appendChild(e);return;}
+    j.schedules.forEach(sc=>{
+      const row=document.createElement('div');row.className='arow';
+      const nm=document.createElement('div');nm.className='an';nm.textContent=sc.name;
+      const sm=document.createElement('small');sm.textContent=sc.blocks+' bloků';nm.appendChild(sm);
+      row.append(nm,
+        mkb('Otevřít',()=>window.open(urlFor(sc.slug),'_blank','noopener')),
+        mkb('Nové heslo',async()=>{
+          const p=prompt('Nové heslo pro „'+sc.name+'“ (4 až 40 znaků):');if(!p)return;
+          const r2=await aapi({action:'setschpw',slug:sc.slug,newpw:p});const j2=await r2.json().catch(()=>({}));
+          alert(r2.ok?'Heslo bylo změněno.':(j2.error||'Nepodařilo se změnit heslo.'));
+        }),
+        mkb('Smazat',async()=>{
+          if(!confirm('Opravdu smazat rozvrh „'+sc.name+'“? Nejde to vrátit.'))return;
+          const r2=await aapi({action:'delsch',slug:sc.slug});
+          if(r2.ok)admLoad();else alert('Nepodařilo se smazat.');
+        }));
+      box.appendChild(row);
+    });
+  }catch(e){}
+}
+async function admLoad(){const box=$('admList');await admUsers(box);await admSch(box);}
 $('adminBtn').onclick=()=>{adm.showModal();admLoad();};
 $('admRefresh').onclick=admLoad;
 $('admClose').onclick=()=>adm.close();
 
 async function pull(first){
   try{
-    const r=await api();if(!r.ok)throw 0;
+    const r=await api();
+    if(r.status===404&&T){missing=true;canWrite=false;setRO();return;}
+    if(!r.ok)throw 0;
     const j=await r.json();
-    if(first){locked=!!j.protected;if(locked&&!pw)canWrite=false;setRO();}
+    if(first){locked=!!j.protected;if(locked&&!pw)canWrite=false;if(T&&j.name){schedName=j.name;remember(T,j.name);}setRO();}
     if(!Array.isArray(j.days)||j.days.length!==7)return;
     if(pushing||pendingPush||(j.updated||0)<known)return;
     if(JSON.stringify(j.days)===JSON.stringify(state.days))return;
     const ae=document.activeElement;
     if(canWrite&&ae&&$('list').contains(ae))return;  /* právě upravuji */
     state.days=j.days;known=Math.max(known,j.updated||0);
-    try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}
+    try{localStorage.setItem(SKEY,JSON.stringify(state));}catch(e){}
     render();
   }catch(e){if(first)note('Sdílená data se nepodařilo načíst. Zobrazuji poslední uloženou verzi.');}
 }
 $('unlock').onclick=async()=>{
   const p=prompt('Heslo pro úpravy:');if(!p)return;
-  const r=await fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({check:true,password:p})});
-  if(r.ok){pw=p;try{localStorage.setItem(KEY+'-pw',p);}catch(e){}canWrite=true;setRO();}
+  const r=await fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({check:true,t:T,password:p})});
+  if(r.ok){pw=p;try{localStorage.setItem(SKEY+'-pw',p);}catch(e){}canWrite=true;setRO();}
   else alert('Heslo nesedí.');
 };
 assets={upload:async dataUrl=>{
-  const r=await fetch('/api/image',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:dataUrl,password:pw})});
+  const r=await fetch('/api/image',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:dataUrl,t:T,password:pw})});
   if(!r.ok)throw new Error('upload');
   const j=await r.json();
   return {url:'/api/image?id='+j.id};
