@@ -1,7 +1,8 @@
-// Správa profilů: seznam, smazání, nový PIN. Funguje jen po zadání hesla EDIT_PASSWORD.
+// Správa profilů: seznam, smazání, nový PIN. Smí ji jen správce (profil z ADMIN_NAME, ve výchozím stavu „kiki“).
 const crypto = require('crypto');
 const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+const ADMIN = (process.env.ADMIN_NAME || 'kiki').trim().toLowerCase();
 const NAME_RE = /^[\p{L}\p{N} ._-]{2,30}$/u;
 
 async function redis(cmd) {
@@ -25,12 +26,23 @@ module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
     if (!URL_ || !TOKEN) return res.status(500).json({ error: 'Chybí připojení k databázi (Storage).' });
-    const adminPw = process.env.EDIT_PASSWORD;
-    if (!adminPw) return res.status(403).json({ error: 'Správa je vypnutá. Nastav na Vercelu proměnnou EDIT_PASSWORD.' });
     if (req.method !== 'POST') return res.status(405).json({ error: 'Metoda není podporována.' });
 
     const b = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
-    if (!same(String(b.password || ''), adminPw)) return res.status(401).json({ error: 'Špatné heslo.' });
+
+    // správce se prokazuje svým profilem (jméno + PIN); smí jen profil z ADMIN_NAME
+    const me = String(b.as || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (me !== ADMIN) return res.status(403).json({ error: 'Správa je dostupná jen správci.' });
+    const failKey = 'fail:' + me;
+    const fails = Number(await redis(['GET', failKey])) || 0;
+    if (fails >= 10) return res.status(429).json({ error: 'Moc nepovedených pokusů. Zkus to za 15 minut.' });
+    const rawMe = await redis(['GET', 'profile:' + me]);
+    const pMe = rawMe ? JSON.parse(rawMe) : null;
+    if (!pMe || !same(hash(String(b.pin || ''), pMe.salt), pMe.hash)) {
+      await redis(['INCR', failKey]);
+      await redis(['EXPIRE', failKey, 900]);
+      return res.status(401).json({ error: 'Přihlášení se nepovedlo.' });
+    }
 
     if (b.action === 'list') {
       const keys = [];
@@ -54,7 +66,7 @@ module.exports = async (req, res) => {
       return res.status(200).json({ users });
     }
 
-    const key = String(b.name || '').trim().toLowerCase();
+    const key = String(b.target || '').trim().toLowerCase();
     if (!NAME_RE.test(key)) return res.status(400).json({ error: 'Neplatné jméno.' });
 
     if (b.action === 'delete') {
@@ -64,7 +76,7 @@ module.exports = async (req, res) => {
     }
 
     if (b.action === 'setpin') {
-      const pin = String(b.pin || '');
+      const pin = String(b.newpin || '');
       if (!/^\d{4,8}$/.test(pin)) return res.status(400).json({ error: 'PIN musí mít 4 až 8 číslic.' });
       const raw = await redis(['GET', 'profile:' + key]);
       if (!raw) return res.status(404).json({ error: 'Profil neexistuje.' });
