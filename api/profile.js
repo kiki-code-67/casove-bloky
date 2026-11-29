@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+const ADMIN = (process.env.ADMIN_NAME || 'kiki').trim().toLowerCase();
 const NAME_RE = /^[\p{L}\p{N} ._-]{2,30}$/u;
 
 async function redis(cmd) {
@@ -47,7 +48,7 @@ module.exports = async (req, res) => {
       const salt = crypto.randomBytes(16).toString('hex');
       p = { display, salt, hash: hash(pin, salt), days: validDays(b.days) ? b.days : [[], [], [], [], [], [], []] };
       await redis(['SET', key, JSON.stringify(p)]);
-      return res.status(200).json({ ok: true, name: p.display, days: p.days });
+      return res.status(200).json({ ok: true, name: p.display, days: p.days, admin: name === ADMIN });
     }
 
     // všechno ostatní vyžaduje existující profil a správný PIN
@@ -61,8 +62,14 @@ module.exports = async (req, res) => {
     }
     if (fails) await redis(['DEL', failKey]);
 
-    if (b.action === 'login' || b.action === 'load')
-      return res.status(200).json({ ok: true, name: p.display, days: p.days });
+    if (b.action === 'login' || b.action === 'load') {
+      // při přihlášení se změní velikost písmen ve zobrazeném jménu (KIKI -> Kiki); jméno samo zůstává stejné
+      if (b.action === 'login' && display !== p.display) {
+        p.display = display;
+        await redis(['SET', key, JSON.stringify(p)]);
+      }
+      return res.status(200).json({ ok: true, name: p.display, days: p.days, admin: name === ADMIN });
+    }
 
     if (b.action === 'save') {
       if (!validDays(b.days)) return res.status(400).json({ error: 'Neplatná data.' });
