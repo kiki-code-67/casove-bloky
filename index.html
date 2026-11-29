@@ -141,20 +141,13 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
     <h1 id="ttl">Časové bloky</h1>
     <button class="btn" id="unlock" hidden>Odemknout úpravy</button>
     <button class="btn" id="adminBtn" hidden>Správa uživatelů</button>
+    <button class="btn" id="loginBtn">Přihlásit se</button>
     <button class="btn" id="schBtn">Rozvrhy</button>
     <button class="btn primary" id="start">Spustit časovač</button>
   </header>
   <div class="note" id="note" hidden></div>
   <div class="seg" id="seg"><button data-v="shared" class="sel">Sdílený rozvrh</button><button data-v="mine">Můj rozvrh</button></div>
-  <div class="pf" id="pf" hidden>
-    <div id="pfOut">
-      <p>Přihlas se, aby se tvé osobní bloky uložily na server a měla je i na jiných zařízeních.</p>
-      <div class="pfrow"><input id="pfName" placeholder="Jméno" maxlength="30" autocomplete="username"><input id="pfPin" type="password" inputmode="numeric" placeholder="PIN (4–8 číslic)" maxlength="8" autocomplete="current-password"></div>
-      <div class="pfrow"><button class="btn primary" id="pfLogin">Přihlásit se</button><button class="btn" id="pfReg">Vytvořit nový profil</button></div>
-      <div class="pferr" id="pfErr"></div>
-    </div>
-    <div id="pfIn" hidden><span>Přihlášeno: <b id="pfWho"></b></span><button class="btn" id="pfOutBtn">Odhlásit</button></div>
-  </div>
+  <div class="note" id="pfHint" hidden>Bez přihlášení jsou tvé osobní bloky jen v tomto prohlížeči. <button class="btn" id="mineLogin">Přihlásit se</button></div>
   <div class="tabs" id="tabs"></div>
   <div class="dayname"><span id="dayTitle"></span><small id="dayInfo"></small></div>
   <div id="list"></div>
@@ -186,15 +179,30 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
   <div id="tBar"><div id="tFill"></div></div>
 </section>
 
+<dialog id="pfDlg">
+  <h2>Profil</h2>
+  <div id="pf">
+    <div id="pfOut">
+      <p>Přihlas se, nebo si vytvoř profil (stačí jméno a PIN). Tvé osobní bloky se uloží na server a budeš je mít na všech zařízeních.</p>
+      <div class="pfrow"><input id="pfName" placeholder="Jméno" maxlength="30" autocomplete="username"><input id="pfPin" type="password" inputmode="numeric" placeholder="PIN (4–8 číslic)" maxlength="8" autocomplete="current-password"></div>
+      <div class="pfrow"><button class="btn primary" id="pfLogin">Přihlásit se</button><button class="btn" id="pfReg">Vytvořit nový profil</button></div>
+      <div class="pferr" id="pfErr"></div>
+    </div>
+    <div id="pfIn" hidden><span>Přihlášeno: <b id="pfWho"></b></span><button class="btn" id="pfOutBtn">Odhlásit</button></div>
+  </div>
+  <div class="foot"><span></span><button class="btn primary" id="pfClose">Zavřít</button></div>
+</dialog>
+
 <dialog id="schDlg">
   <h2>Rozvrhy</h2>
-  <p>Každý rozvrh má vlastní odkaz a heslo pro úpravy. Kdo má odkaz, rozvrh vidí. Upravovat ho může jen ten, kdo zná heslo.</p>
+  <p>Každý rozvrh má vlastní odkaz. Kdo ho má, rozvrh vidí. Heslo pro úpravy je nepovinné: s heslem rozvrh upravuje jen ten, kdo ho zná, bez hesla každý s odkazem.</p>
   <div id="schCur"></div>
   <h3>Moje rozvrhy</h3>
   <div id="schList"></div>
   <h3>Nový rozvrh</h3>
-  <div class="pfrow"><input id="nsName" placeholder="Název (třeba 5.A nebo Tým Brno)" maxlength="40"><input id="nsPw" type="password" placeholder="Heslo pro úpravy (min. 4 znaky)" maxlength="40" autocomplete="new-password"></div>
+  <div class="pfrow"><input id="nsName" placeholder="Název (třeba 5.A nebo Tým Brno)" maxlength="40"><input id="nsPw" type="password" placeholder="Heslo pro úpravy (nepovinné)" maxlength="40" autocomplete="new-password"></div>
   <div class="pfrow"><button class="btn primary" id="nsCreate">Vytvořit rozvrh</button></div>
+  <p class="hint">Heslo nech prázdné, pokud nechceš, aby se upravovalo heslem. Pak může rozvrh měnit každý, kdo má odkaz.</p>
   <div class="pferr" id="nsErr"></div>
   <div id="nsDone" hidden></div>
   <div class="foot"><span></span><button class="btn primary" id="schClose">Zavřít</button></div>
@@ -600,7 +608,7 @@ function setRO(){
   if(T&&schedName)document.title=schedName;
   document.querySelector('#seg [data-v=shared]').textContent=T?(schedName||'Rozvrh'):'Sdílený rozvrh';
   document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('sel',b.dataset.v===view));
-  $('pf').hidden=view!=='mine';$('pfOut').hidden=!!profile;$('pfIn').hidden=!profile;
+  $('pfOut').hidden=!!profile;$('pfIn').hidden=!profile;$('pfHint').hidden=!(view==='mine'&&!profile);$('loginBtn').textContent=profile?profile.name:'Přihlásit se';
   $('pfWho').textContent=profile?profile.name:'';
   note(missing&&view!=='mine'?'Tenhle rozvrh neexistuje nebo byl smazán.':view==='mine'
     ?(profile?'Můj rozvrh: uložený v tvém profilu, máš ho na všech zařízeních.':'Můj rozvrh: zatím jen v tomto prohlížeči.')+' Přidá se ke sdílenému a při překrytí má přednost.'
@@ -663,17 +671,19 @@ async function auth(action){
     profile={name:j.name||name,pin,admin:!!j.admin};
     try{localStorage.setItem(KEY+'-profile',JSON.stringify(profile));}catch(e){}
     mine=j.days;localMineSave();$('pfPin').value='';
-    setRO();
+    setRO();$('pfDlg').close();
     if(stripped)note('Profil je vytvořený. Obrázky z dosavadních osobních bloků se do něj nepřenesly, nahraj je znovu.');
   }catch(e){err('Nepodařilo se spojit se serverem.');}
   finally{$('pfLogin').disabled=$('pfReg').disabled=false;}
 }
+const openLogin=()=>{$('pfErr').textContent='';$('pfDlg').showModal();};
+$('loginBtn').onclick=openLogin;$('mineLogin').onclick=openLogin;$('pfClose').onclick=()=>$('pfDlg').close();
 $('pfLogin').onclick=()=>auth('login');
 $('pfReg').onclick=()=>auth('register');
 $('pfPin').addEventListener('keydown',e=>{if(e.key==='Enter')auth('login');});
 $('pfOutBtn').onclick=()=>{
   profile=null;try{localStorage.removeItem(KEY+'-profile');localStorage.removeItem(KEY+'-mine');}catch(e){}
-  mine=[[],[],[],[],[],[],[]];setRO();
+  mine=[[],[],[],[],[],[],[]];setRO();$('pfDlg').close();
 };
 
 /* ---------- Více rozvrhů ---------- */
@@ -697,7 +707,7 @@ function schDraw(){
   const h=document.createElement('div');h.innerHTML='<b></b>';
   h.firstChild.textContent='Právě otevřeno: '+(T?(schedName||'Rozvrh'):'Hlavní rozvrh');
   cur.append(h,linkRow(urlFor(T)));
-  if(T&&canWrite){
+  if(T&&canWrite&&locked){
     const a=document.createElement('div');a.className='sact';
     a.append(
       mkb('Přejmenovat',async()=>{
@@ -707,10 +717,13 @@ function schDraw(){
         schedName=j.name;remember(T,schedName);setRO();schDraw();
       }),
       mkb('Změnit heslo',async()=>{
-        const n=prompt('Nové heslo pro úpravy (4 až 40 znaků):');if(!n)return;
+        const n=prompt('Nové heslo pro úpravy (4 až 40 znaků). Nech prázdné, aby rozvrh mohl upravovat každý s odkazem:');
+        if(n===null)return;
+        if(n===''&&!confirm('Opravdu zrušit heslo? Kdokoli s odkazem pak bude moct rozvrh upravovat a přejmenovat nebo smazat ho půjde už jen přes správce.'))return;
         const r=await api({action:'update',newPassword:n});const j=await r.json().catch(()=>({}));
         if(!r.ok){alert(j.error||'Nepodařilo se změnit heslo.');return;}
-        pw=n;try{localStorage.setItem(SKEY+'-pw',n);}catch(e){}alert('Heslo je změněné. Ostatním, kdo ho měli, přestane platit.');
+        if(n===''){pw=null;locked=false;try{localStorage.removeItem(SKEY+'-pw');}catch(e){}setRO();schDraw();alert('Heslo je zrušené.');}
+        else{pw=n;try{localStorage.setItem(SKEY+'-pw',n);}catch(e){}alert('Heslo je změněné. Ostatním, kdo ho měli, přestane platit.');}
       }),
       mkb('Smazat rozvrh',async()=>{
         if(!confirm('Opravdu smazat rozvrh „'+schedName+'“ i s jeho bloky? Nejde to vrátit.'))return;
@@ -720,6 +733,8 @@ function schDraw(){
         location.href=base;
       }));
     cur.append(a);
+  }else if(T&&!locked){
+    const n=document.createElement('p');n.textContent='Tento rozvrh je bez hesla: upravovat ho může každý, kdo má odkaz. Přejmenovat nebo smazat ho může jen správce.';cur.append(n);
   }else if(T){
     const n=document.createElement('p');n.textContent='Pro úpravy tohoto rozvrhu klikni na „Odemknout úpravy“ a zadej jeho heslo.';cur.append(n);
   }
@@ -739,18 +754,18 @@ $('nsCreate').onclick=async()=>{
   const name=$('nsName').value.trim(),pwd=$('nsPw').value,err=t=>{$('nsErr').textContent=t;};
   err('');$('nsDone').hidden=true;
   if(name.length<2){err('Napiš název rozvrhu (aspoň 2 znaky).');return;}
-  if(pwd.length<4){err('Heslo musí mít aspoň 4 znaky.');return;}
+  if(pwd&&pwd.length<4){err('Heslo musí mít aspoň 4 znaky, nebo ho nech prázdné.');return;}
   $('nsCreate').disabled=true;
   try{
     const r=await fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'create',name,password:pwd})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok){err(j.error||'Rozvrh se nepodařilo vytvořit.');return;}
-    try{localStorage.setItem(KEY+'-t-'+j.slug+'-pw',pwd);}catch(e){}   /* tvůrce zůstane odemčený */
+    if(pwd){try{localStorage.setItem(KEY+'-t-'+j.slug+'-pw',pwd);}catch(e){}}   /* tvůrce zůstane odemčený */
     remember(j.slug,j.name);
     const d=$('nsDone');d.textContent='';d.hidden=false;
     const b=document.createElement('div');b.innerHTML='<b></b>';b.firstChild.textContent='Hotovo! Odkaz pro ostatní:';
     const go=mkb('Otevřít nový rozvrh',()=>{location.href=urlFor(j.slug);},'primary');
-    const w=document.createElement('p');w.textContent='Heslo si zapamatuj. Odkaz pošli lidem, kteří mají rozvrh jen vidět. Heslo dej jen těm, kdo ho mají upravovat.';
+    const w=document.createElement('p');w.textContent=pwd?'Heslo si zapamatuj. Odkaz pošli lidem, kteří mají rozvrh jen vidět. Heslo dej jen těm, kdo ho mají upravovat.':'Rozvrh je bez hesla: kdokoli s odkazem ho může upravovat. Přejmenovat nebo smazat ho může jen správce.';
     d.append(b,linkRow(urlFor(j.slug)),w,go);
     $('nsName').value='';$('nsPw').value='';
     schDraw();
