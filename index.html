@@ -563,7 +563,7 @@ function note(t){const n=$('note');n.textContent=t;n.hidden=!t;}
 function setRO(){
   document.body.classList.toggle('ro',!can());
   $('unlock').hidden=can()||!locked;
-  $('adminBtn').hidden=!(locked&&pw&&canWrite);
+  $('adminBtn').hidden=!(profile&&profile.admin);
   document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('sel',b.dataset.v===view));
   $('pf').hidden=view!=='mine';$('pfOut').hidden=!!profile;$('pfIn').hidden=!profile;
   $('pfWho').textContent=profile?profile.name:'';
@@ -603,6 +603,7 @@ async function loadMine(){
     if(r.status===401){dropProfile('Přihlášení k profilu přestalo platit. Přihlas se znovu.');return;}
     if(!r.ok)return;
     const j=await r.json();
+    if(profile.admin!==!!j.admin){profile.admin=!!j.admin;try{localStorage.setItem(KEY+'-profile',JSON.stringify(profile));}catch(e){}setRO();}
     if(JSON.stringify(j.days)===JSON.stringify(mine))return;
     const ae=document.activeElement;
     if(view==='mine'&&ae&&$('list').contains(ae))return;
@@ -624,7 +625,7 @@ async function auth(action){
     const r=await papi({action,name,pin,days});
     const j=await r.json().catch(()=>({}));
     if(!r.ok){err(j.error||'Něco se nepovedlo, zkus to znovu.');return;}
-    profile={name:j.name||name,pin};
+    profile={name:j.name||name,pin,admin:!!j.admin};
     try{localStorage.setItem(KEY+'-profile',JSON.stringify(profile));}catch(e){}
     mine=j.days;localMineSave();$('pfPin').value='';
     setRO();
@@ -642,7 +643,7 @@ $('pfOutBtn').onclick=()=>{
 
 /* ---------- Správa uživatelů ---------- */
 const adm=$('admDlg');
-const aapi=b=>fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...b,password:pw})});
+const aapi=b=>fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...b,as:profile&&profile.name,pin:profile&&profile.pin})});
 async function admLoad(){
   const box=$('admList');box.textContent='Načítám…';
   try{
@@ -659,13 +660,13 @@ async function admLoad(){
       row.append(nm,
         mk('Nový PIN',async()=>{
           const p=prompt('Nový PIN pro „'+u.name+'“ (4 až 8 číslic):');if(!p)return;
-          const r2=await aapi({action:'setpin',name:u.key,pin:p.trim()});
+          const r2=await aapi({action:'setpin',target:u.key,newpin:p.trim()});
           const j2=await r2.json().catch(()=>({}));
           alert(r2.ok?'PIN byl změněn.':(j2.error||'Nepodařilo se změnit PIN.'));
         }),
         mk('Smazat',async()=>{
           if(!confirm('Opravdu smazat profil „'+u.name+'“ i s jeho bloky? Nejde to vrátit.'))return;
-          const r2=await aapi({action:'delete',name:u.key});
+          const r2=await aapi({action:'delete',target:u.key});
           if(r2.ok)admLoad();else alert('Nepodařilo se smazat.');
         }));
       box.appendChild(row);
