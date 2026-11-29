@@ -37,15 +37,39 @@ dialog h3{font-size:.95rem;margin:14px 0 6px}
 .srow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
 .srow a{flex:1;color:var(--ink);font-weight:700;text-decoration:none;overflow-wrap:anywhere}
 .srow a:hover{text-decoration:underline}
+.now{display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-bottom:18px;background:linear-gradient(135deg,color-mix(in srgb,var(--c,#3a4256) 30%,var(--panel)),var(--panel));transition:background .6s}
+.now-l{flex:1;min-width:200px}
+.now-lbl{font-size:.78rem;text-transform:uppercase;letter-spacing:.09em;color:var(--mute);font-weight:700}
+.now-name{font-size:1.5rem;font-weight:800;letter-spacing:-.02em;margin:2px 0;overflow-wrap:anywhere}
+.now-sub{color:var(--mute);font-size:.92rem}
+.now-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.1);margin-top:12px;overflow:hidden}
+.now-bar i{display:block;height:100%;width:0;background:rgba(255,255,255,.8);transition:width 1s linear}
+.now-r{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.now-time{font-size:2rem;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.btn.big{padding:12px 20px;font-size:1.02rem}
+.dbar{position:relative;height:34px;border-radius:10px;background:var(--panel);border:1px solid var(--line);overflow:hidden}
+.dbar .bl{position:absolute;top:4px;bottom:4px;border-radius:6px;opacity:.92}
+.dbar .nowm{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 8px rgba(255,255,255,.9)}
+.dticks{position:relative;height:18px;margin:2px 0 14px;font-size:.72rem;color:var(--mute)}
+.dticks span{position:absolute;transform:translateX(-50%)}
+.empty{display:flex;flex-direction:column;align-items:center;gap:12px;padding:30px 20px}
+.empty svg{opacity:.5}
+.row{transition:border-color .15s,transform .15s}
+.row:hover{border-color:#3d4359}
+.tab.sel{box-shadow:inset 0 -2px 0 var(--accent)}
+.ro [data-addfirst]{display:none}
+@media(max-width:560px){.now-time{font-size:1.6rem}}
 .ro #add,.ro #copy,.ro .x,.ro .im{display:none}
-body{background:var(--bg);color:var(--ink);font-family:var(--font);font-weight:500;line-height:1.4}
+body{background:radial-gradient(900px 420px at 50% -80px,rgba(125,211,192,.13),transparent 70%),var(--bg);background-repeat:no-repeat;color:var(--ink);font-family:var(--font);font-weight:500;line-height:1.4}
 button,input,select{font:inherit;color:inherit}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* ---------- Editor ---------- */
 #editor{max-width:760px;margin:0 auto;padding:28px 18px 60px}
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px}
-h1{font-size:1.6rem;font-weight:800;letter-spacing:-.02em}
+h1{font-size:1.7rem;font-weight:800;letter-spacing:-.02em;background:linear-gradient(90deg,#fff 30%,var(--accent));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+header .hb{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+header .btn{padding:7px 13px;font-size:.92rem}
 .btn{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 15px;cursor:pointer;transition:border-color .15s,background .15s}
 .btn:hover{border-color:var(--mute)}
 .btn.primary{background:var(--accent);color:#0c1a17;border-color:var(--accent);font-weight:800}
@@ -139,17 +163,32 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
 <main id="editor">
   <header>
     <h1 id="ttl">Časové bloky</h1>
-    <button class="btn" id="unlock" hidden>Odemknout úpravy</button>
-    <button class="btn" id="adminBtn" hidden>Správa uživatelů</button>
-    <button class="btn" id="loginBtn">Přihlásit se</button>
-    <button class="btn" id="schBtn">Rozvrhy</button>
-    <button class="btn primary" id="start">Spustit časovač</button>
+    <div class="hb">
+      <button class="btn" id="unlock" hidden>Odemknout úpravy</button>
+      <button class="btn" id="adminBtn" hidden>Správa uživatelů</button>
+      <button class="btn" id="loginBtn">Přihlásit se</button>
+      <button class="btn" id="schBtn">Rozvrhy</button>
+    </div>
   </header>
+  <section class="now" id="now">
+    <div class="now-l">
+      <div class="now-lbl" id="nowLbl">Právě teď</div>
+      <div class="now-name" id="nowName"></div>
+      <div class="now-sub" id="nowSub"></div>
+      <div class="now-bar"><i id="nowFill"></i></div>
+    </div>
+    <div class="now-r">
+      <div class="now-time" id="nowTime"></div>
+      <button class="btn primary big" id="start">Spustit časovač</button>
+    </div>
+  </section>
   <div class="note" id="note" hidden></div>
   <div class="seg" id="seg"><button data-v="shared" class="sel">Sdílený rozvrh</button><button data-v="mine">Můj rozvrh</button></div>
   <div class="note" id="pfHint" hidden>Bez přihlášení jsou tvé osobní bloky jen v tomto prohlížeči. <button class="btn" id="mineLogin">Přihlásit se</button></div>
   <div class="tabs" id="tabs"></div>
   <div class="dayname"><span id="dayTitle"></span><small id="dayInfo"></small></div>
+  <div class="dbar" id="dbar" hidden></div>
+  <div class="dticks" id="dticks" hidden></div>
   <div id="list"></div>
   <div class="tools">
     <button class="btn" id="add">+ Přidat blok</button>
@@ -316,7 +355,7 @@ function render(){
   const total=blocks.filter(valid).reduce((a,b)=>a+secs(b.end)-secs(b.start),0);
   $('dayInfo').textContent=blocks.length?`${blocks.length} bloků, celkem ${Math.floor(total/3600)} h ${Math.round(total%3600/60)} min`:'';
   const list=$('list');
-  if(!blocks.length){list.innerHTML='<div class="empty">Pro tento den zatím nejsou žádné bloky. Přidej první tlačítkem níže.</div>';}
+  if(!blocks.length){list.innerHTML='<div class="empty"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><div>Pro tento den zatím nejsou žádné bloky.</div><button class="btn primary" data-addfirst>+ Přidat první blok</button></div>';}
   else{
     list.innerHTML=blocks.map((b,i)=>{
       const overlap=blocks.some((o,j)=>j!==i&&valid(o)&&valid(b)&&secs(o.start)<secs(b.end)&&secs(b.start)<secs(o.end));
@@ -333,6 +372,7 @@ function render(){
   $('sound').checked=!!state.sound;
   $('warn').value=String(state.warn===undefined?5:state.warn);
   if(!can())list.querySelectorAll('input,button').forEach(x=>x.disabled=true);
+  drawBar();nowCard();
 }
 $('tabs').onclick=e=>{const t=e.target.closest('.tab');if(t){sel=+t.dataset.d;render();}};
 $('list').addEventListener('change',e=>{
@@ -353,6 +393,7 @@ $('list').addEventListener('focusout',e=>{
   if(id&&k){const el=document.querySelector(`.row[data-id="${id}"] [data-k="${k}"]`);if(el)el.focus();}
 });
 $('list').addEventListener('click',e=>{
+  if(e.target.closest('[data-addfirst]')){$('add').click();return;}
   const im=e.target.closest('[data-img]');
   if(im){openImg(+im.closest('.row').dataset.i);return;}
   if(!e.target.matches('[data-del]'))return;
@@ -616,6 +657,53 @@ function setRO(){
   render();
 }
 $('seg').onclick=e=>{const b=e.target.closest('button');if(b){view=b.dataset.v;setRO();}};
+/* ---------- Přehled dne a karta „Právě teď“ ---------- */
+function drawBar(){
+  const bar=$('dbar'),tk=$('dticks'),bl=D()[sel].filter(valid);
+  bar.hidden=tk.hidden=!bl.length;bar.textContent='';tk.textContent='';
+  if(!bl.length)return;
+  const lo=Math.min(6*3600,Math.floor(Math.min(...bl.map(b=>secs(b.start)))/3600)*3600);
+  const hi=Math.max(22*3600,Math.ceil(Math.max(...bl.map(b=>secs(b.end)))/3600)*3600);
+  bar.dataset.lo=lo;bar.dataset.hi=hi;
+  const pc=v=>(v-lo)/(hi-lo)*100;
+  bl.forEach(b=>{
+    const d=document.createElement('div');d.className='bl';
+    d.style.left=pc(secs(b.start))+'%';d.style.width=(pc(secs(b.end))-pc(secs(b.start)))+'%';
+    d.style.background=b.color;d.title=(b.name||'Blok')+' '+b.start+'–'+b.end;bar.appendChild(d);
+  });
+  for(let h=lo/3600;h<=hi/3600;h+=2){const sp=document.createElement('span');sp.style.left=pc(h*3600)+'%';sp.textContent=h;tk.appendChild(sp);}
+  const m=document.createElement('div');m.className='nowm';m.id='nowm';bar.appendChild(m);placeMarker();
+}
+function placeMarker(){
+  const m=$('nowm'),bar=$('dbar');if(!m)return;
+  const n=new Date(),v=n.getHours()*3600+n.getMinutes()*60,lo=+bar.dataset.lo,hi=+bar.dataset.hi;
+  if(sel!==todayIdx()||v<lo||v>hi){m.style.display='none';return;}
+  m.style.display='';m.style.left=(v-lo)/(hi-lo)*100+'%';
+}
+function nowCard(){
+  if(timerOn)return;
+  const now=new Date(),s=now.getHours()*3600+now.getMinutes()*60+now.getSeconds(),td=todayIdx();
+  const bl=[...state.days[td].map(b=>({...b,own:false})),...mine[td].map(b=>({...b,own:true}))].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
+  const act=b=>s>=secs(b.start)&&s<secs(b.end);
+  const cur=bl.find(b=>b.own&&act(b))||bl.find(act);
+  const nxt=cur?bl.find(b=>secs(b.start)>=secs(cur.end)):bl.find(b=>secs(b.start)>s);
+  let lbl='Dnes',name='',sub='',time='',pct=0,color='#3a4256';
+  if(cur){
+    lbl='Právě teď';name=cur.name||'Blok';color=cur.color;time=fmt(secs(cur.end)-s);
+    pct=(s-secs(cur.start))/(secs(cur.end)-secs(cur.start))*100;
+    sub=nxt?'Dál: '+(nxt.name||'Blok')+' od '+nxt.start:'Poslední blok dne';
+  }else if(nxt){
+    lbl='Volno';name='Další blok začne za chvíli';time=fmt(secs(nxt.start)-s);sub='Dál: '+(nxt.name||'Blok')+' od '+nxt.start;
+  }else{
+    name=bl.length?'Na dnes máš hotovo':'Dnes nemáš žádné bloky';sub=bl.length?'Hezký zbytek dne.':'Přidej si je níže.';
+  }
+  $('now').style.setProperty('--c',color);
+  $('nowLbl').textContent=lbl;$('nowName').textContent=name;$('nowSub').textContent=sub;
+  $('nowTime').textContent=time;$('nowTime').hidden=!time;
+  $('nowFill').style.width=(cur?pct:0)+'%';
+}
+setInterval(()=>{if(!timerOn&&!document.hidden){nowCard();placeMarker();}},1000);
+
 /* ---------- Profil ---------- */
 const papi=b=>fetch('/api/profile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 function dropProfile(msg){
