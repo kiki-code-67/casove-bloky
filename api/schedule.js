@@ -1,9 +1,8 @@
-// Rozvrhy: hlavní rozvrh (heslo EDIT_PASSWORD) a další rozvrhy s vlastním odkazem a nepovinným heslem (?t=odkaz).
+// Sdílené rozvrhy s vlastním odkazem a nepovinným heslem (?t=odkaz). Společný hlavní rozvrh pro všechny už není.
 // Rozvrh bez hesla (bez hash) může upravovat každý s odkazem, přejmenovat/smazat ho jde jen přes správce.
 const crypto = require('crypto');
 const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-const MAIN_KEY = 'casove-bloky';
 const SLUG_RE = /^[a-z0-9]{6}$/;
 const MAX_SCHEDULES = 100;
 
@@ -58,12 +57,7 @@ module.exports = async (req, res) => {
         if (!p) return res.status(404).json({ error: 'Rozvrh neexistuje.' });
         return res.status(200).json({ name: p.name, days: p.days, updated: p.updated || 0, protected: !!p.hash });
       }
-      res.setHeader('Cache-Control', 'public, s-maxage=10, stale-while-revalidate=20');
-      const v = await redis(['GET', MAIN_KEY]);
-      const data = v ? JSON.parse(v) : {};
-      return res
-        .status(200)
-        .json({ days: data.days || null, updated: data.updated || 0, protected: !!process.env.EDIT_PASSWORD });
+      return res.status(404).json({ error: 'Rozvrh neexistuje.' });
     }
 
     res.setHeader('Cache-Control', 'no-store');
@@ -139,14 +133,7 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true, updated: p.updated });
     }
 
-    // hlavní rozvrh
-    const password = process.env.EDIT_PASSWORD;
-    if (password && body.password !== password) return res.status(401).json({ error: 'Špatné heslo.' });
-    if (body.check) return res.status(200).json({ ok: true });
-    if (!validDays(body.days)) return res.status(400).json({ error: 'Neplatná data.' });
-    const updated = Date.now();
-    await redis(['SET', MAIN_KEY, JSON.stringify({ days: body.days, updated })]);
-    return res.status(200).json({ ok: true, updated });
+    return res.status(404).json({ error: 'Rozvrh neexistuje.' });
   } catch (e) {
     return res.status(500).json({ error: 'Chyba serveru.' });
   }

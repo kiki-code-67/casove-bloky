@@ -56,12 +56,7 @@ module.exports = async (req, res) => {
 
     if (req.method === 'POST') {
       const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
-      if (body.t) {
-        if (!(await schOk(String(body.t), body.password))) return res.status(401).json({ error: 'Špatné heslo.' });
-      } else {
-        const password = process.env.EDIT_PASSWORD;
-        if (password && body.password !== password) return res.status(401).json({ error: 'Špatné heslo.' });
-      }
+      if (!(await schOk(String(body.t || ''), body.password))) return res.status(401).json({ error: 'Špatné heslo.' });
       const d = body.data;
       if (typeof d !== 'string' || !/^data:image\/(jpeg|png|gif|webp);base64,/.test(d))
         return res.status(400).json({ error: 'Neplatný obrázek.' });
