@@ -66,6 +66,47 @@ module.exports = async (req, res) => {
       return res.status(200).json({ users });
     }
 
+    if (b.action === 'listsch') {
+      const keys = [];
+      let cursor = '0';
+      do {
+        const r = await redis(['SCAN', cursor, 'MATCH', 'sch:*', 'COUNT', '200']);
+        cursor = String(r[0]);
+        keys.push(...r[1]);
+      } while (cursor !== '0' && keys.length < 200);
+      const list = [];
+      if (keys.length) {
+        const vals = await redis(['MGET', ...keys.slice(0, 200)]);
+        keys.slice(0, 200).forEach((k, i) => {
+          try {
+            const p = JSON.parse(vals[i]);
+            list.push({ slug: k.slice(4), name: p.name, blocks: (p.days || []).flat().length });
+          } catch (e) {}
+        });
+      }
+      list.sort((x, y) => x.name.localeCompare(y.name, 'cs'));
+      return res.status(200).json({ schedules: list });
+    }
+    if (b.action === 'delsch' || b.action === 'setschpw') {
+      const slug = String(b.slug || '');
+      if (!/^[a-z0-9]{6}$/.test(slug)) return res.status(400).json({ error: 'Neplatný odkaz.' });
+      if (b.action === 'delsch') {
+        await redis(['DEL', 'sch:' + slug]);
+        await redis(['DEL', 'fail:sch:' + slug]);
+        return res.status(200).json({ ok: true });
+      }
+      const npw = String(b.newpw || '');
+      if (npw.length < 4 || npw.length > 40) return res.status(400).json({ error: 'Heslo musí mít 4 až 40 znaků.' });
+      const raw = await redis(['GET', 'sch:' + slug]);
+      if (!raw) return res.status(404).json({ error: 'Rozvrh neexistuje.' });
+      const p = JSON.parse(raw);
+      p.salt = crypto.randomBytes(16).toString('hex');
+      p.hash = hash(npw, p.salt);
+      await redis(['SET', 'sch:' + slug, JSON.stringify(p)]);
+      await redis(['DEL', 'fail:sch:' + slug]);
+      return res.status(200).json({ ok: true });
+    }
+
     const key = String(b.target || '').trim().toLowerCase();
     if (!NAME_RE.test(key)) return res.status(400).json({ error: 'Neplatné jméno.' });
 
