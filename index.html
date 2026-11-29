@@ -17,6 +17,16 @@ html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
 .seg{display:flex;gap:6px;margin-bottom:14px}
 .seg button{flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--mute);font-weight:700;cursor:pointer}
 .seg button.sel{background:var(--panel);color:var(--ink);border-color:var(--mute)}
+.pf{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.pf p{color:var(--mute);font-size:.9rem;margin-bottom:10px}
+.pfrow{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+.pfrow input{flex:1;min-width:130px;background:#12141c;border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+.pferr{color:var(--bad);font-size:.88rem;min-height:1.2em}
+#pfIn{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.arow{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.arow .an{flex:1;font-weight:700;min-width:0;overflow-wrap:anywhere}
+.arow small{display:block;color:var(--mute);font-weight:500}
+#admList{max-height:50vh;overflow:auto;margin:12px 0}
 .ro #add,.ro #copy,.ro .x,.ro .im{display:none}
 body{background:var(--bg);color:var(--ink);font-family:var(--font);font-weight:500;line-height:1.4}
 button,input,select{font:inherit;color:inherit}
@@ -120,10 +130,20 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
   <header>
     <h1>Časové bloky</h1>
     <button class="btn" id="unlock" hidden>Odemknout úpravy</button>
+    <button class="btn" id="adminBtn" hidden>Správa uživatelů</button>
     <button class="btn primary" id="start">Spustit časovač</button>
   </header>
   <div class="note" id="note" hidden></div>
   <div class="seg" id="seg"><button data-v="shared" class="sel">Sdílený rozvrh</button><button data-v="mine">Můj rozvrh</button></div>
+  <div class="pf" id="pf" hidden>
+    <div id="pfOut">
+      <p>Přihlas se, aby se tvé osobní bloky uložily na server a měla je i na jiných zařízeních.</p>
+      <div class="pfrow"><input id="pfName" placeholder="Jméno" maxlength="30" autocomplete="username"><input id="pfPin" type="password" inputmode="numeric" placeholder="PIN (4–8 číslic)" maxlength="8" autocomplete="current-password"></div>
+      <div class="pfrow"><button class="btn primary" id="pfLogin">Přihlásit se</button><button class="btn" id="pfReg">Vytvořit nový profil</button></div>
+      <div class="pferr" id="pfErr"></div>
+    </div>
+    <div id="pfIn" hidden><span>Přihlášeno: <b id="pfWho"></b></span><button class="btn" id="pfOutBtn">Odhlásit</button></div>
+  </div>
   <div class="tabs" id="tabs"></div>
   <div class="dayname"><span id="dayTitle"></span><small id="dayInfo"></small></div>
   <div id="list"></div>
@@ -151,6 +171,13 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
   <div id="tNext"><i id="nDot"></i><div><div id="nLbl"></div><div id="nName"></div></div></div>
   <div id="tBar"><div id="tFill"></div></div>
 </section>
+
+<dialog id="admDlg">
+  <h2>Správa uživatelů</h2>
+  <p>Profily vytvořené přes „Můj rozvrh“. PIN nikdo nevidí, ale můžeš nastavit nový nebo profil smazat.</p>
+  <div id="admList"></div>
+  <div class="foot"><button class="btn" id="admRefresh">Obnovit</button><button class="btn primary" id="admClose">Zavřít</button></div>
+</dialog>
 
 <dialog id="imgDlg">
   <h2>Obrázek nebo GIF bloku</h2>
@@ -201,10 +228,15 @@ try{mine=JSON.parse(localStorage.getItem(KEY+'-mine'));}catch(e){}
 if(!Array.isArray(mine)||mine.length!==7)mine=[[],[],[],[],[],[],[]];
 const D=()=>view==='mine'?mine:state.days;
 const can=()=>view==='mine'||canWrite;
+let profile=null,mT=null,mPending=false,mPushing=false,known=0;
+try{profile=JSON.parse(localStorage.getItem(KEY+'-profile'));}catch(e){}
+if(!profile||!profile.name||!profile.pin)profile=null;
+function localMineSave(){try{localStorage.setItem(KEY+'-mine',JSON.stringify(mine));return true;}catch(e){return false;}}
 function save(){
   if(view==='mine'){
-    try{localStorage.setItem(KEY+'-mine',JSON.stringify(mine));return true;}
-    catch(e){alert('Úložiště prohlížeče je plné. Zkus menší obrázek.');return false;}
+    if(!localMineSave()){alert('Úložiště prohlížeče je plné. Zkus menší obrázek, nebo se přihlas do profilu.');return false;}
+    if(profile){mPending=true;clearTimeout(mT);mT=setTimeout(pushMine,700);}
+    return true;
   }
   try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}   /* lokální kopie */
   if(canWrite){pendingPush=true;clearTimeout(saveT);saveT=setTimeout(push,600);}
@@ -220,6 +252,7 @@ async function push(){
     const r=await api({days:state.days});
     if(r.status===401){canWrite=false;pw=null;try{localStorage.removeItem(KEY+'-pw');}catch(e){}setRO();}
     else if(!r.ok)note('Nepodařilo se uložit. Zkus to za chvíli znovu.');
+    else{const j=await r.json().catch(()=>({}));known=Math.max(known,j.updated||0);}
   }catch(e){note('Nepodařilo se uložit, zkontroluj připojení.');}
   pushing=false;
 }
@@ -339,7 +372,7 @@ async function commit(remove){
   if(remove)url='';
   else if(pend.file){
     $('imgSave').disabled=true;
-    try{url=view==='mine'?pend.file:(await assets.upload(pend.file)).url;}
+    try{url=view==='mine'?await uploadMine(pend.file):(await assets.upload(pend.file)).url;}
     catch(e){$('imgSave').disabled=false;alert('Nahrání obrázku se nepovedlo.');return;}
   }
   b.img=url;
@@ -530,22 +563,130 @@ function note(t){const n=$('note');n.textContent=t;n.hidden=!t;}
 function setRO(){
   document.body.classList.toggle('ro',!can());
   $('unlock').hidden=can()||!locked;
+  $('adminBtn').hidden=!(locked&&pw&&canWrite);
   document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('sel',b.dataset.v===view));
-  note(view==='mine'?'Můj rozvrh: vidíš ho jen ty, v tomto prohlížeči. Přidá se ke sdílenému a při překrytí má přednost.':canWrite?'Sdílený rozvrh: změny uvidí všichni během několika sekund.':'Sdílený rozvrh jen pro čtení. Pro úpravy klikni na „Odemknout úpravy“.');
+  $('pf').hidden=view!=='mine';$('pfOut').hidden=!!profile;$('pfIn').hidden=!profile;
+  $('pfWho').textContent=profile?profile.name:'';
+  note(view==='mine'
+    ?(profile?'Můj rozvrh: uložený v tvém profilu, máš ho na všech zařízeních.':'Můj rozvrh: zatím jen v tomto prohlížeči.')+' Přidá se ke sdílenému a při překrytí má přednost.'
+    :canWrite?'Sdílený rozvrh: změny uvidí všichni během několika sekund.':'Sdílený rozvrh jen pro čtení. Pro úpravy klikni na „Odemknout úpravy“.');
   render();
 }
 $('seg').onclick=e=>{const b=e.target.closest('button');if(b){view=b.dataset.v;setRO();}};
+/* ---------- Profil ---------- */
+const papi=b=>fetch('/api/profile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+function dropProfile(msg){
+  profile=null;try{localStorage.removeItem(KEY+'-profile');}catch(e){}
+  setRO();if(msg)note(msg);
+}
+async function pushMine(){
+  if(!profile)return;
+  if(mPushing){mT=setTimeout(pushMine,300);return;}
+  mPushing=true;mPending=false;
+  try{
+    const r=await papi({action:'save',name:profile.name,pin:profile.pin,days:mine});
+    if(r.status===401)dropProfile('Přihlášení k profilu přestalo platit. Přihlas se znovu.');
+    else if(!r.ok)note('Nepodařilo se uložit tvůj osobní rozvrh.');
+  }catch(e){note('Nepodařilo se uložit tvůj osobní rozvrh. Zkontroluj připojení.');}
+  mPushing=false;
+}
+async function uploadMine(d){
+  if(!profile)return d;   /* bez profilu zůstane obrázek jen v prohlížeči */
+  const r=await papi({action:'image',name:profile.name,pin:profile.pin,data:d});
+  if(!r.ok)throw new Error('upload');
+  return '/api/image?id='+(await r.json()).id;
+}
+async function loadMine(){
+  if(!profile||mPending||mPushing)return;
+  try{
+    const r=await papi({action:'load',name:profile.name,pin:profile.pin});
+    if(r.status===401){dropProfile('Přihlášení k profilu přestalo platit. Přihlas se znovu.');return;}
+    if(!r.ok)return;
+    const j=await r.json();
+    if(JSON.stringify(j.days)===JSON.stringify(mine))return;
+    const ae=document.activeElement;
+    if(view==='mine'&&ae&&$('list').contains(ae))return;
+    mine=j.days;localMineSave();render();
+  }catch(e){}
+}
+async function auth(action){
+  const name=$('pfName').value.trim(),pin=$('pfPin').value.trim(),err=t=>{$('pfErr').textContent=t;};
+  err('');
+  if(!name||!pin){err('Vyplň jméno i PIN.');return;}
+  if(action==='login'&&mine.some(d=>d.length)&&!confirm('Na tomto zařízení máš osobní bloky, které nejsou v profilu. Po přihlášení se nahradí bloky z profilu. Pokračovat?'))return;
+  let days,stripped=false;
+  if(action==='register')days=mine.map(d=>d.map(b=>{
+    if(b.img&&b.img.startsWith('data:')){stripped=true;const c={...b,img:''};delete c.imgPos;delete c.imgOp;return c;}
+    return b;
+  }));
+  $('pfLogin').disabled=$('pfReg').disabled=true;
+  try{
+    const r=await papi({action,name,pin,days});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){err(j.error||'Něco se nepovedlo, zkus to znovu.');return;}
+    profile={name:j.name||name,pin};
+    try{localStorage.setItem(KEY+'-profile',JSON.stringify(profile));}catch(e){}
+    mine=j.days;localMineSave();$('pfPin').value='';
+    setRO();
+    if(stripped)note('Profil je vytvořený. Obrázky z dosavadních osobních bloků se do něj nepřenesly, nahraj je znovu.');
+  }catch(e){err('Nepodařilo se spojit se serverem.');}
+  finally{$('pfLogin').disabled=$('pfReg').disabled=false;}
+}
+$('pfLogin').onclick=()=>auth('login');
+$('pfReg').onclick=()=>auth('register');
+$('pfPin').addEventListener('keydown',e=>{if(e.key==='Enter')auth('login');});
+$('pfOutBtn').onclick=()=>{
+  profile=null;try{localStorage.removeItem(KEY+'-profile');localStorage.removeItem(KEY+'-mine');}catch(e){}
+  mine=[[],[],[],[],[],[],[]];setRO();
+};
+
+/* ---------- Správa uživatelů ---------- */
+const adm=$('admDlg');
+const aapi=b=>fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...b,password:pw})});
+async function admLoad(){
+  const box=$('admList');box.textContent='Načítám…';
+  try{
+    const r=await aapi({action:'list'});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){box.textContent=j.error||'Nepodařilo se načíst.';return;}
+    box.textContent='';
+    if(!j.users.length){box.textContent='Zatím tu nejsou žádné profily.';return;}
+    j.users.forEach(u=>{
+      const row=document.createElement('div');row.className='arow';
+      const nm=document.createElement('div');nm.className='an';nm.textContent=u.name;
+      const sm=document.createElement('small');sm.textContent=u.blocks+' bloků';nm.appendChild(sm);
+      const mk=(t,fn)=>{const b=document.createElement('button');b.className='btn';b.textContent=t;b.onclick=fn;return b;};
+      row.append(nm,
+        mk('Nový PIN',async()=>{
+          const p=prompt('Nový PIN pro „'+u.name+'“ (4 až 8 číslic):');if(!p)return;
+          const r2=await aapi({action:'setpin',name:u.key,pin:p.trim()});
+          const j2=await r2.json().catch(()=>({}));
+          alert(r2.ok?'PIN byl změněn.':(j2.error||'Nepodařilo se změnit PIN.'));
+        }),
+        mk('Smazat',async()=>{
+          if(!confirm('Opravdu smazat profil „'+u.name+'“ i s jeho bloky? Nejde to vrátit.'))return;
+          const r2=await aapi({action:'delete',name:u.key});
+          if(r2.ok)admLoad();else alert('Nepodařilo se smazat.');
+        }));
+      box.appendChild(row);
+    });
+  }catch(e){box.textContent='Nepodařilo se spojit se serverem.';}
+}
+$('adminBtn').onclick=()=>{adm.showModal();admLoad();};
+$('admRefresh').onclick=admLoad;
+$('admClose').onclick=()=>adm.close();
+
 async function pull(first){
   try{
     const r=await api();if(!r.ok)throw 0;
     const j=await r.json();
     if(first){locked=!!j.protected;if(locked&&!pw)canWrite=false;setRO();}
     if(!Array.isArray(j.days)||j.days.length!==7)return;
-    if(pushing||pendingPush)return;
+    if(pushing||pendingPush||(j.updated||0)<known)return;
     if(JSON.stringify(j.days)===JSON.stringify(state.days))return;
     const ae=document.activeElement;
     if(canWrite&&ae&&$('list').contains(ae))return;  /* právě upravuji */
-    state.days=j.days;
+    state.days=j.days;known=Math.max(known,j.updated||0);
     try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}
     render();
   }catch(e){if(first)note('Sdílená data se nepodařilo načíst. Zobrazuji poslední uloženou verzi.');}
@@ -563,7 +704,9 @@ assets={upload:async dataUrl=>{
   return {url:'/api/image?id='+j.id};
 }};
 pull(true);
-setInterval(()=>{if(!document.hidden)pull(false);},8000);
+setInterval(()=>{if(!document.hidden)pull(false);},15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){pull(false);loadMine();}});
+loadMine();
 
 render();
 </script>
