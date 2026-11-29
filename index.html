@@ -645,7 +645,7 @@ function setRO(){
   document.body.classList.toggle('ro',!can());
   $('unlock').hidden=can()||!locked;
   $('adminBtn').hidden=!(profile&&profile.admin);
-  $('ttl').textContent=T?(schedName||'Rozvrh'):'Časové bloky';
+  $('ttl').textContent='Časové bloky';
   if(T&&schedName)document.title=schedName;
   document.querySelector('#seg [data-v=shared]').textContent=T?(schedName||'Rozvrh'):'Sdílený rozvrh';
   document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('sel',b.dataset.v===view));
