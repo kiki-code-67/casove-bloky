@@ -25,6 +25,7 @@ async function schOk(t, password) {
   const raw = await redis(['GET', 'sch:' + t]);
   if (!raw) return false;
   const p = JSON.parse(raw);
+  if (!p.hash) return true; // rozvrh bez hesla
   const failKey = 'fail:sch:' + t;
   const fails = Number(await redis(['GET', failKey])) || 0;
   if (fails >= 10) return false;
