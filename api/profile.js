@@ -23,6 +23,13 @@ const same = (a, b) => {
 };
 const validDays = d =>
   Array.isArray(d) && d.length === 7 && d.every(Array.isArray) && JSON.stringify(d).length < 150000;
+// seznam sdílených rozvrhů, které uživatel vytvořil nebo otevřel přes odkaz: [{t, name}]
+const cleanKnown = k =>
+  (Array.isArray(k) ? k : [])
+    .filter(x => x && /^[a-z0-9]{6}$/.test(x.t) && typeof x.name === 'string')
+    .filter((x, i, a) => a.findIndex(y => y.t === x.t) === i)
+    .slice(0, 50)
+    .map(x => ({ t: x.t, name: x.name.trim().slice(0, 40) }));
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -46,9 +53,13 @@ module.exports = async (req, res) => {
     if (b.action === 'register') {
       if (p) return res.status(409).json({ error: 'Tohle jméno už existuje. Zvol jiné, nebo se přihlas.' });
       const salt = crypto.randomBytes(16).toString('hex');
-      p = { display, salt, hash: hash(pin, salt), days: validDays(b.days) ? b.days : [[], [], [], [], [], [], []] };
+      p = {
+        display, salt, hash: hash(pin, salt),
+        days: validDays(b.days) ? b.days : [[], [], [], [], [], [], []],
+        known: cleanKnown(b.known),
+      };
       await redis(['SET', key, JSON.stringify(p)]);
-      return res.status(200).json({ ok: true, name: p.display, days: p.days, admin: name === ADMIN });
+      return res.status(200).json({ ok: true, name: p.display, days: p.days, known: p.known, admin: name === ADMIN });
     }
 
     // všechno ostatní vyžaduje existující profil a správný PIN
@@ -68,7 +79,13 @@ module.exports = async (req, res) => {
         p.display = display;
         await redis(['SET', key, JSON.stringify(p)]);
       }
-      return res.status(200).json({ ok: true, name: p.display, days: p.days, admin: name === ADMIN });
+      return res.status(200).json({ ok: true, name: p.display, days: p.days, known: p.known || [], admin: name === ADMIN });
+    }
+
+    if (b.action === 'known') {
+      p.known = cleanKnown(b.known);
+      await redis(['SET', key, JSON.stringify(p)]);
+      return res.status(200).json({ ok: true });
     }
 
     if (b.action === 'save') {
