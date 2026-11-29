@@ -116,6 +116,7 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
 <main id="editor">
   <header>
     <h1>Časové bloky</h1>
+    <button class="btn" id="unlock" hidden>Odemknout úpravy</button>
     <button class="btn primary" id="start">Spustit časovač</button>
   </header>
   <div class="note" id="note" hidden></div>
@@ -189,20 +190,24 @@ function defaults(){
 let state;
 try{state=JSON.parse(localStorage.getItem(KEY));}catch(e){}
 if(!state||!Array.isArray(state.days)||state.days.length!==7)state=defaults();
-let db=null,assets=null,canWrite=true,schedRef=null,saveT=null,pushing=false,pendingPush=false;
+let assets=null,canWrite=true,saveT=null,pushing=false,pendingPush=false,pw=null,locked=false;
+try{pw=localStorage.getItem(KEY+'-pw');}catch(e){}
 function save(){
   try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}   /* lokální kopie */
-  if(db&&canWrite){pendingPush=true;clearTimeout(saveT);saveT=setTimeout(push,600);}
+  if(canWrite){pendingPush=true;clearTimeout(saveT);saveT=setTimeout(push,600);}
   return true;
+}
+function api(body){
+  return fetch('/api/schedule',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,password:pw})}:{cache:'no-store'});
 }
 async function push(){
   if(pushing){saveT=setTimeout(push,300);return;}
   pushing=true;pendingPush=false;
-  try{await schedRef.set({days:JSON.parse(JSON.stringify(state.days)),updated:Date.now()});}
-  catch(e){
-    if(e&&e.code==='invalid_argument'){canWrite=false;setRO();}
-    else note('Nepodařilo se uložit do sdílených dat. Zkus to znovu.');
-  }
+  try{
+    const r=await api({days:state.days});
+    if(r.status===401){canWrite=false;pw=null;try{localStorage.removeItem(KEY+'-pw');}catch(e){}setRO();}
+    else if(!r.ok)note('Nepodařilo se uložit. Zkus to za chvíli znovu.');
+  }catch(e){note('Nepodařilo se uložit, zkontroluj připojení.');}
   pushing=false;
 }
 const imgSrc=b=>b.img||'';
@@ -352,16 +357,22 @@ function handleFile(f){
   if(!f||!f.type.startsWith('image/'))return;
   const r=new FileReader();
   if(f.type==='image/gif'){
-    if(f.size>8*1048576){alert('Tento GIF je moc velký (max 8 MB).');return;}
-    r.onload=()=>loadPending(r.result,f);r.readAsDataURL(f);return;
+    if(f.size>450*1024){alert('Tento GIF je moc velký (max asi 450 kB). Zkus menší nebo kratší.');return;}
+    r.onload=()=>loadPending(r.result,r.result);r.readAsDataURL(f);return;
   }
   r.onload=()=>{
     const im=new Image();
     im.onload=()=>{
-      const sc=Math.min(1,1920/Math.max(im.width,im.height));
-      const c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);
-      c.getContext('2d').drawImage(im,0,0,c.width,c.height);
-      c.toBlob(bl=>loadPending(c.toDataURL('image/jpeg',.85),bl),'image/jpeg',.85);
+      let max=1280,q=.8,out;
+      for(;;){  /* zmenšuj, dokud se obrázek nevejde do limitu */
+        const sc=Math.min(1,max/Math.max(im.width,im.height));
+        const c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);
+        c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+        out=c.toDataURL('image/jpeg',q);
+        if(out.length<650000||max<480)break;
+        if(q>.55)q-=.1;else max=Math.round(max*.8);
+      }
+      loadPending(out,out);
     };
     im.onerror=()=>alert('Obrázek se nepodařilo načíst.');
     im.src=r.result;
@@ -503,32 +514,39 @@ setInterval(tick,250);
 function note(t){const n=$('note');n.textContent=t;n.hidden=!t;}
 function setRO(){
   document.body.classList.toggle('ro',!canWrite);
-  note(canWrite?'Sdílený rozvrh: změny se hned zobrazí všem, kdo stránku mají otevřenou.':'Sdílený rozvrh jen pro čtení. Bloky mohou upravovat jen editoři.');
+  $('unlock').hidden=canWrite||!locked;
+  note(canWrite?'Sdílený rozvrh: změny uvidí všichni během několika sekund.':'Sdílený rozvrh jen pro čtení. Pro úpravy klikni na „Odemknout úpravy“.');
   render();
 }
-(async()=>{
-  if(!window.claude||!claude.use){note('Sdílení funguje jen na publikované stránce. Tady se data ukládají jen v tomto prohlížeči.');return;}
-  const [d,u,a]=await Promise.all([claude.use('db'),claude.use('user'),claude.use('assets')]);
-  assets=a;
-  if(!d){note('Sdílený rozvrh uvidí jen přihlášení uživatelé Claude. Zatím vidíš jen lokální verzi.');return;}
-  db=d;schedRef=db.doc('schedule/main');
-  try{if(u&&(await u.can('data.write'))===false)canWrite=false;}catch(e){}
-  setRO();
-  const t=setTimeout(()=>note('Sdílená data se zatím nepodařilo načíst, zobrazuji poslední známou verzi.'),10000);
-  schedRef.onSnapshot(snap=>{
-    if(!snap.metadata.fromCache)clearTimeout(t);
-    if(snap.metadata.hasPendingWrites||pushing||pendingPush||!snap.exists)return;
-    const r=snap.data();
-    if(!r||!Array.isArray(r.days)||r.days.length!==7)return;
-    const days=JSON.parse(JSON.stringify(r.days));
-    if(JSON.stringify(days)===JSON.stringify(state.days))return;
+async function pull(first){
+  try{
+    const r=await api();if(!r.ok)throw 0;
+    const j=await r.json();
+    if(first){locked=!!j.protected;if(locked&&!pw)canWrite=false;setRO();}
+    if(!Array.isArray(j.days)||j.days.length!==7)return;
+    if(pushing||pendingPush)return;
+    if(JSON.stringify(j.days)===JSON.stringify(state.days))return;
     const ae=document.activeElement;
     if(canWrite&&ae&&$('list').contains(ae))return;  /* právě upravuji */
-    state.days=days;
+    state.days=j.days;
     try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}
     render();
-  },()=>note('Spojení se sdílenými daty se přerušilo. Obnov stránku.'));
-})();
+  }catch(e){if(first)note('Sdílená data se nepodařilo načíst. Zobrazuji poslední uloženou verzi.');}
+}
+$('unlock').onclick=async()=>{
+  const p=prompt('Heslo pro úpravy:');if(!p)return;
+  const r=await fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({check:true,password:p})});
+  if(r.ok){pw=p;try{localStorage.setItem(KEY+'-pw',p);}catch(e){}canWrite=true;setRO();}
+  else alert('Heslo nesedí.');
+};
+assets={upload:async dataUrl=>{
+  const r=await fetch('/api/image',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:dataUrl,password:pw})});
+  if(!r.ok)throw new Error('upload');
+  const j=await r.json();
+  return {url:'/api/image?id='+j.id};
+}};
+pull(true);
+setInterval(()=>{if(!document.hidden)pull(false);},8000);
 
 render();
 </script>
