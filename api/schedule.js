@@ -15,7 +15,7 @@ async function redis(cmd) {
 }
 
 module.exports = async (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Cache-Control', req.method === 'GET' ? 'public, s-maxage=10, stale-while-revalidate=20' : 'no-store');
   try {
     if (!URL_ || !TOKEN) return res.status(500).json({ error: 'Chybí připojení k databázi (Storage).' });
     const password = process.env.EDIT_PASSWORD;
@@ -23,7 +23,7 @@ module.exports = async (req, res) => {
     if (req.method === 'GET') {
       const v = await redis(['GET', KEY]);
       const data = v ? JSON.parse(v) : {};
-      return res.status(200).json({ days: data.days || null, protected: !!password });
+      return res.status(200).json({ days: data.days || null, updated: data.updated || 0, protected: !!password });
     }
 
     if (req.method === 'POST') {
@@ -31,8 +31,9 @@ module.exports = async (req, res) => {
       if (password && body.password !== password) return res.status(401).json({ error: 'Špatné heslo.' });
       if (body.check) return res.status(200).json({ ok: true });
       if (!Array.isArray(body.days) || body.days.length !== 7) return res.status(400).json({ error: 'Neplatná data.' });
-      await redis(['SET', KEY, JSON.stringify({ days: body.days, updated: Date.now() })]);
-      return res.status(200).json({ ok: true });
+      const updated = Date.now();
+      await redis(['SET', KEY, JSON.stringify({ days: body.days, updated })]);
+      return res.status(200).json({ ok: true, updated });
     }
 
     return res.status(405).json({ error: 'Metoda není podporována.' });
