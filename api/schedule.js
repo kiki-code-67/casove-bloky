@@ -1,4 +1,5 @@
-// Rozvrhy: hlavní rozvrh (heslo EDIT_PASSWORD) a další rozvrhy s vlastním odkazem a heslem (?t=odkaz).
+// Rozvrhy: hlavní rozvrh (heslo EDIT_PASSWORD) a další rozvrhy s vlastním odkazem a nepovinným heslem (?t=odkaz).
+// Rozvrh bez hesla (bez hash) může upravovat každý s odkazem, přejmenovat/smazat ho jde jen přes správce.
 const crypto = require('crypto');
 const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -55,7 +56,7 @@ module.exports = async (req, res) => {
         if (!SLUG_RE.test(t)) return res.status(404).json({ error: 'Rozvrh neexistuje.' });
         const p = await loadSch(t);
         if (!p) return res.status(404).json({ error: 'Rozvrh neexistuje.' });
-        return res.status(200).json({ name: p.name, days: p.days, updated: p.updated || 0, protected: true });
+        return res.status(200).json({ name: p.name, days: p.days, updated: p.updated || 0, protected: !!p.hash });
       }
       res.setHeader('Cache-Control', 'public, s-maxage=10, stale-while-revalidate=20');
       const v = await redis(['GET', MAIN_KEY]);
@@ -73,13 +74,17 @@ module.exports = async (req, res) => {
     // nový rozvrh
     if (body.action === 'create') {
       if (!validName(body.name)) return res.status(400).json({ error: 'Název musí mít 2 až 40 znaků.' });
-      if (!validPw(body.password)) return res.status(400).json({ error: 'Heslo musí mít 4 až 40 znaků.' });
+      const pwd = body.password == null ? '' : body.password;
+      if (pwd !== '' && !validPw(pwd)) return res.status(400).json({ error: 'Heslo musí mít 4 až 40 znaků, nebo ho nech prázdné.' });
       if ((await countSch()) >= MAX_SCHEDULES) return res.status(429).json({ error: 'Je dosažen limit počtu rozvrhů.' });
       let slug = newSlug();
       while (await redis(['GET', 'sch:' + slug])) slug = newSlug();
-      const salt = crypto.randomBytes(16).toString('hex');
       const updated = Date.now();
-      const p = { name: body.name.trim(), salt, hash: hash(body.password, salt), days: [[], [], [], [], [], [], []], updated };
+      const p = { name: body.name.trim(), days: [[], [], [], [], [], [], []], updated };
+      if (pwd) {
+        p.salt = crypto.randomBytes(16).toString('hex');
+        p.hash = hash(pwd, p.salt);
+      }
       await redis(['SET', 'sch:' + slug, JSON.stringify(p)]);
       return res.status(200).json({ ok: true, slug, name: p.name, updated });
     }
@@ -89,15 +94,19 @@ module.exports = async (req, res) => {
       if (!SLUG_RE.test(t)) return res.status(404).json({ error: 'Rozvrh neexistuje.' });
       const p = await loadSch(t);
       if (!p) return res.status(404).json({ error: 'Rozvrh neexistuje.' });
-      const failKey = 'fail:sch:' + t;
-      const fails = Number(await redis(['GET', failKey])) || 0;
-      if (fails >= 10) return res.status(429).json({ error: 'Moc nepovedených pokusů. Zkus to za 15 minut.' });
-      if (!same(hash(String(body.password || ''), p.salt), p.hash)) {
-        await redis(['INCR', failKey]);
-        await redis(['EXPIRE', failKey, 900]);
-        return res.status(401).json({ error: 'Špatné heslo.' });
+      if (p.hash) {
+        const failKey = 'fail:sch:' + t;
+        const fails = Number(await redis(['GET', failKey])) || 0;
+        if (fails >= 10) return res.status(429).json({ error: 'Moc nepovedených pokusů. Zkus to za 15 minut.' });
+        if (!same(hash(String(body.password || ''), p.salt), p.hash)) {
+          await redis(['INCR', failKey]);
+          await redis(['EXPIRE', failKey, 900]);
+          return res.status(401).json({ error: 'Špatné heslo.' });
+        }
+        if (fails) await redis(['DEL', failKey]);
+      } else if (body.action === 'delete' || body.action === 'update') {
+        return res.status(403).json({ error: 'Rozvrh bez hesla může přejmenovat nebo smazat jen správce.' });
       }
-      if (fails) await redis(['DEL', failKey]);
 
       if (body.check) return res.status(200).json({ ok: true, name: p.name });
 
@@ -111,9 +120,14 @@ module.exports = async (req, res) => {
           p.name = body.newName.trim();
         }
         if (body.newPassword !== undefined) {
-          if (!validPw(body.newPassword)) return res.status(400).json({ error: 'Heslo musí mít 4 až 40 znaků.' });
-          p.salt = crypto.randomBytes(16).toString('hex');
-          p.hash = hash(body.newPassword, p.salt);
+          if (body.newPassword === '') {
+            delete p.salt;
+            delete p.hash;
+          } else {
+            if (!validPw(body.newPassword)) return res.status(400).json({ error: 'Heslo musí mít 4 až 40 znaků.' });
+            p.salt = crypto.randomBytes(16).toString('hex');
+            p.hash = hash(body.newPassword, p.salt);
+          }
         }
         await redis(['SET', 'sch:' + t, JSON.stringify(p)]);
         return res.status(200).json({ ok: true, name: p.name });
