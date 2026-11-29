@@ -14,6 +14,9 @@
 html,body{height:100%}
 html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
 .note{color:var(--mute);font-size:.88rem;margin:-8px 0 16px}
+.seg{display:flex;gap:6px;margin-bottom:14px}
+.seg button{flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--mute);font-weight:700;cursor:pointer}
+.seg button.sel{background:var(--panel);color:var(--ink);border-color:var(--mute)}
 .ro #add,.ro #copy,.ro .x,.ro .im{display:none}
 body{background:var(--bg);color:var(--ink);font-family:var(--font);font-weight:500;line-height:1.4}
 button,input,select{font:inherit;color:inherit}
@@ -120,6 +123,7 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
     <button class="btn primary" id="start">Spustit časovač</button>
   </header>
   <div class="note" id="note" hidden></div>
+  <div class="seg" id="seg"><button data-v="shared" class="sel">Sdílený rozvrh</button><button data-v="mine">Můj rozvrh</button></div>
   <div class="tabs" id="tabs"></div>
   <div class="dayname"><span id="dayTitle"></span><small id="dayInfo"></small></div>
   <div id="list"></div>
@@ -192,7 +196,16 @@ try{state=JSON.parse(localStorage.getItem(KEY));}catch(e){}
 if(!state||!Array.isArray(state.days)||state.days.length!==7)state=defaults();
 let assets=null,canWrite=true,saveT=null,pushing=false,pendingPush=false,pw=null,locked=false;
 try{pw=localStorage.getItem(KEY+'-pw');}catch(e){}
+let view='shared',mine=null;
+try{mine=JSON.parse(localStorage.getItem(KEY+'-mine'));}catch(e){}
+if(!Array.isArray(mine)||mine.length!==7)mine=[[],[],[],[],[],[],[]];
+const D=()=>view==='mine'?mine:state.days;
+const can=()=>view==='mine'||canWrite;
 function save(){
+  if(view==='mine'){
+    try{localStorage.setItem(KEY+'-mine',JSON.stringify(mine));return true;}
+    catch(e){alert('Úložiště prohlížeče je plné. Zkus menší obrázek.');return false;}
+  }
   try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}   /* lokální kopie */
   if(canWrite){pendingPush=true;clearTimeout(saveT);saveT=setTimeout(push,600);}
   return true;
@@ -213,7 +226,7 @@ async function push(){
 const imgSrc=b=>b.img||'';
 
 let sel=todayIdx();
-const sorted=d=>[...state.days[d]].sort((a,b)=>secs(a.start)-secs(b.start));
+const sorted=d=>[...D()[d]].sort((a,b)=>secs(a.start)-secs(b.start));
 const valid=b=>b.start&&b.end&&secs(b.end)>secs(b.start);
 
 /* ---------- Editor ---------- */
@@ -223,10 +236,10 @@ function renderTabs(){
 let dirty=false;
 function render(){
   dirty=false;
-  state.days[sel].sort((a,c)=>secs(a.start||'00:00')-secs(c.start||'00:00'));
+  D()[sel].sort((a,c)=>secs(a.start||'00:00')-secs(c.start||'00:00'));
   renderTabs();
   $('dayTitle').textContent=DAYS[sel]+(sel===todayIdx()?' (dnes)':'');
-  const blocks=state.days[sel];
+  const blocks=D()[sel];
   const total=blocks.filter(valid).reduce((a,b)=>a+secs(b.end)-secs(b.start),0);
   $('dayInfo').textContent=blocks.length?`${blocks.length} bloků, celkem ${Math.floor(total/3600)} h ${Math.round(total%3600/60)} min`:'';
   const list=$('list');
@@ -246,12 +259,12 @@ function render(){
   }
   $('sound').checked=!!state.sound;
   $('warn').value=String(state.warn===undefined?5:state.warn);
-  if(!canWrite)list.querySelectorAll('input,button').forEach(x=>x.disabled=true);
+  if(!can())list.querySelectorAll('input,button').forEach(x=>x.disabled=true);
 }
 $('tabs').onclick=e=>{const t=e.target.closest('.tab');if(t){sel=+t.dataset.d;render();}};
 $('list').addEventListener('change',e=>{
   const row=e.target.closest('.row');if(!row)return;
-  const b=state.days[sel][+row.dataset.i],k=e.target.dataset.k;
+  const b=D()[sel][+row.dataset.i],k=e.target.dataset.k;
   b[k]=e.target.value;
   save();
   if(k==='start'||k==='end'){dirty=true;return;}  /* čas se jen uloží, přerenderuje se až po opuštění řádku */
@@ -270,23 +283,23 @@ $('list').addEventListener('click',e=>{
   const im=e.target.closest('[data-img]');
   if(im){openImg(+im.closest('.row').dataset.i);return;}
   if(!e.target.matches('[data-del]'))return;
-  state.days[sel].splice(+e.target.closest('.row').dataset.i,1);save();render();
+  D()[sel].splice(+e.target.closest('.row').dataset.i,1);save();render();
 });
 $('add').onclick=()=>{
   const now=new Date(),cur=now.getHours()*3600+now.getMinutes()*60;
   const s=Math.min(Math.ceil(cur/3600)*3600,82800),e=Math.min(s+3600,86340);  /* od nejbližší celé hodiny */
   const f=n=>String(Math.floor(n/3600)).padStart(2,'0')+':'+String(Math.floor(n%3600/60)).padStart(2,'0');
-  state.days[sel].push({id:uid(),name:'Nový blok',start:f(s),end:f(e),color:PAL[state.days[sel].length%PAL.length]});
+  D()[sel].push({id:uid(),name:'Nový blok',start:f(s),end:f(e),color:PAL[D()[sel].length%PAL.length]});
   save();render();
 };
 $('copy').onchange=e=>{
   const v=e.target.value;e.target.value='';
   if(!v)return;
-  const clone=()=>state.days[sel].map(b=>({...b,id:uid()}));
-  if(v==='clear'){if(confirm('Vymazat všechny bloky dne '+DAYS[sel]+'?'))state.days[sel]=[];}
+  const clone=()=>D()[sel].map(b=>({...b,id:uid()}));
+  if(v==='clear'){if(confirm('Vymazat všechny bloky dne '+DAYS[sel]+'?'))D()[sel]=[];}
   else{
     const targets=(v==='work'?[0,1,2,3,4]:[0,1,2,3,4,5,6]).filter(i=>i!==sel);
-    if(confirm('Přepsat bloky ve vybraných dnech ('+targets.map(i=>SHORT[i]).join(', ')+')?'))targets.forEach(i=>state.days[i]=clone());
+    if(confirm('Přepsat bloky ve vybraných dnech ('+targets.map(i=>SHORT[i]).join(', ')+')?'))targets.forEach(i=>D()[i]=clone());
   }
   save();render();
 };
@@ -314,7 +327,7 @@ function drawPv(){
   $('zoom').value=pend.pos.z;$('opac').value=pend.op;
 }
 function openImg(i){
-  const b=state.days[sel][i];imgI=i;
+  const b=D()[sel][i];imgI=i;
   pend={file:null,src:imgSrc(b),pos:{...DEF,...b.imgPos},op:b.imgOp||42};
   $('pv').style.setProperty('--c',b.color);$('pvName').textContent=b.name||'Blok';
   $('imgPick').hidden=!assets;$('imgDel').hidden=!b.img;$('imgSave').disabled=false;
@@ -322,11 +335,11 @@ function openImg(i){
 }
 function loadPending(src,file){pend.src=src;pend.file=file;pend.pos={...DEF};drawPv();}
 async function commit(remove){
-  const b=state.days[sel][imgI];let url=b.img||'';
+  const b=D()[sel][imgI];let url=b.img||'';
   if(remove)url='';
   else if(pend.file){
     $('imgSave').disabled=true;
-    try{url=(await assets.upload(pend.file)).url;}
+    try{url=view==='mine'?pend.file:(await assets.upload(pend.file)).url;}
     catch(e){$('imgSave').disabled=false;alert('Nahrání obrázku se nepovedlo.');return;}
   }
   b.img=url;
@@ -393,7 +406,7 @@ document.addEventListener('dragleave',e=>{if(!e.relatedTarget)clearDrop();});
 document.addEventListener('drop',e=>{
   if(!hasFiles(e))return;
   e.preventDefault();clearDrop();
-  if(timerOn||!canWrite)return;
+  if(timerOn||!can())return;
   const f=e.dataTransfer.files[0];
   if(dlg.open){handleFile(f);return;}
   const row=e.target.closest&&e.target.closest('.row');
@@ -432,8 +445,10 @@ function setTime(str){
 function tick(){
   if(!timerOn)return;
   const now=new Date(),s=now.getHours()*3600+now.getMinutes()*60+now.getSeconds();
-  const bl=sorted(todayIdx()).filter(valid);
-  const cur=bl.find(b=>s>=secs(b.start)&&s<secs(b.end));
+  const td=todayIdx();
+  const bl=[...state.days[td].map(b=>({...b,own:false})),...mine[td].map(b=>({...b,own:true}))].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
+  const act=b=>s>=secs(b.start)&&s<secs(b.end);
+  const cur=bl.find(b=>b.own&&act(b))||bl.find(act);
   let name,time,lbl='',nm='',nc=null,color='#3a4256',pct=0,key,rem=0;
   if(cur){
     key=cur.id;name=cur.name||'Blok';color=cur.color;
@@ -513,11 +528,13 @@ setInterval(tick,250);
 /* ---------- Sdílení ---------- */
 function note(t){const n=$('note');n.textContent=t;n.hidden=!t;}
 function setRO(){
-  document.body.classList.toggle('ro',!canWrite);
-  $('unlock').hidden=canWrite||!locked;
-  note(canWrite?'Sdílený rozvrh: změny uvidí všichni během několika sekund.':'Sdílený rozvrh jen pro čtení. Pro úpravy klikni na „Odemknout úpravy“.');
+  document.body.classList.toggle('ro',!can());
+  $('unlock').hidden=can()||!locked;
+  document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('sel',b.dataset.v===view));
+  note(view==='mine'?'Můj rozvrh: vidíš ho jen ty, v tomto prohlížeči. Přidá se ke sdílenému a při překrytí má přednost.':canWrite?'Sdílený rozvrh: změny uvidí všichni během několika sekund.':'Sdílený rozvrh jen pro čtení. Pro úpravy klikni na „Odemknout úpravy“.');
   render();
 }
+$('seg').onclick=e=>{const b=e.target.closest('button');if(b){view=b.dataset.v;setRO();}};
 async function pull(first){
   try{
     const r=await api();if(!r.ok)throw 0;
