@@ -1,0 +1,88 @@
+// Osobní profily (jméno + PIN): ukládá osobní rozvrh a obrázky k němu. Data jsou ve stejné databázi Redis.
+const crypto = require('crypto');
+const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+const NAME_RE = /^[\p{L}\p{N} ._-]{2,30}$/u;
+
+async function redis(cmd) {
+  const r = await fetch(URL_, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + TOKEN },
+    body: JSON.stringify(cmd),
+  });
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  return j.result;
+}
+
+const hash = (pin, salt) => crypto.pbkdf2Sync(pin, salt, 60000, 32, 'sha256').toString('hex');
+const same = (a, b) => {
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+const validDays = d =>
+  Array.isArray(d) && d.length === 7 && d.every(Array.isArray) && JSON.stringify(d).length < 150000;
+
+module.exports = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    if (!URL_ || !TOKEN) return res.status(500).json({ error: 'Chybí připojení k databázi (Storage).' });
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Metoda není podporována.' });
+
+    const b = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+    const display = String(b.name || '').trim().replace(/\s+/g, ' ');
+    const name = display.toLowerCase();
+    const pin = String(b.pin || '');
+    if (!NAME_RE.test(name))
+      return res.status(400).json({ error: 'Jméno musí mít 2 až 30 znaků (písmena, čísla, mezera, tečka, pomlčka).' });
+    if (!/^\d{4,8}$/.test(pin)) return res.status(400).json({ error: 'PIN musí mít 4 až 8 číslic.' });
+
+    const key = 'profile:' + name;
+    const failKey = 'fail:' + name;
+    const raw = await redis(['GET', key]);
+    let p = raw ? JSON.parse(raw) : null;
+
+    if (b.action === 'register') {
+      if (p) return res.status(409).json({ error: 'Tohle jméno už existuje. Zvol jiné, nebo se přihlas.' });
+      const salt = crypto.randomBytes(16).toString('hex');
+      p = { display, salt, hash: hash(pin, salt), days: validDays(b.days) ? b.days : [[], [], [], [], [], [], []] };
+      await redis(['SET', key, JSON.stringify(p)]);
+      return res.status(200).json({ ok: true, name: p.display, days: p.days });
+    }
+
+    // všechno ostatní vyžaduje existující profil a správný PIN
+    if (!p) return res.status(401).json({ error: 'Špatné jméno nebo PIN.' });
+    const fails = Number(await redis(['GET', failKey])) || 0;
+    if (fails >= 10) return res.status(429).json({ error: 'Moc nepovedených pokusů. Zkus to za 15 minut.' });
+    if (!same(hash(pin, p.salt), p.hash)) {
+      await redis(['INCR', failKey]);
+      await redis(['EXPIRE', failKey, 900]);
+      return res.status(401).json({ error: 'Špatné jméno nebo PIN.' });
+    }
+    if (fails) await redis(['DEL', failKey]);
+
+    if (b.action === 'login' || b.action === 'load')
+      return res.status(200).json({ ok: true, name: p.display, days: p.days });
+
+    if (b.action === 'save') {
+      if (!validDays(b.days)) return res.status(400).json({ error: 'Neplatná data.' });
+      p.days = b.days;
+      await redis(['SET', key, JSON.stringify(p)]);
+      return res.status(200).json({ ok: true });
+    }
+
+    if (b.action === 'image') {
+      const d = b.data;
+      if (typeof d !== 'string' || !/^data:image\/(jpeg|png|gif|webp);base64,/.test(d))
+        return res.status(400).json({ error: 'Neplatný obrázek.' });
+      if (d.length > 700000) return res.status(413).json({ error: 'Obrázek je moc velký.' });
+      const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      await redis(['SET', 'img:' + id, d]);
+      return res.status(200).json({ id });
+    }
+
+    return res.status(400).json({ error: 'Neznámá akce.' });
+  } catch (e) {
+    return res.status(500).json({ error: 'Chyba serveru.' });
+  }
+};
