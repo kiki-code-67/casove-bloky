@@ -27,6 +27,9 @@ html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
 .arow .an{flex:1;font-weight:700;min-width:0;overflow-wrap:anywhere}
 .arow small{display:block;color:var(--mute);font-weight:500}
 #admList{max-height:50vh;overflow:auto;margin:12px 0}
+.site-foot{margin-top:44px;text-align:center;font-size:.9rem;color:var(--mute)}
+.site-foot a{color:var(--accent);text-decoration:none;font-weight:700}
+.site-foot a:hover{text-decoration:underline}
 .ro #add,.ro #copy,.ro .x,.ro .im{display:none}
 body{background:var(--bg);color:var(--ink);font-family:var(--font);font-weight:500;line-height:1.4}
 button,input,select{font:inherit;color:inherit}
@@ -158,6 +161,9 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
     <label class="opt">Červenat posledních <select id="warn"><option value="0">– nečervenat</option><option value="1">1 min</option><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option></select></label>
     <label class="snd"><input type="checkbox" id="sound"> Zvuk při změně bloku</label>
   </div>
+  <footer class="site-foot">
+    <a href="https://herohero.co/kikiradabrambory" target="_blank" rel="noopener noreferrer">Moje Herohero</a>
+  </footer>
 </main>
 
 <section id="timer" aria-live="off">
