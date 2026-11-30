@@ -14,6 +14,14 @@
 html,body{height:100%}
 html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
 .note{color:var(--mute);font-size:.88rem;margin:-8px 0 16px}
+[hidden]{display:none!important}
+#editor.noshared #tabs,#editor.noshared .dayname,#editor.noshared #dbar,#editor.noshared #dticks,#editor.noshared #list,#editor.noshared .tools{display:none}
+.nos{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;padding:34px 20px;border:1px dashed var(--line);border-radius:14px;margin-bottom:14px}
+.nos svg{opacity:.5}
+.nos h3{margin:0;font-size:1.15rem}
+.nos p{color:var(--mute);max-width:460px;margin:0}
+#nsKnown{width:100%;text-align:left;margin-top:8px}
+#nsKnown b{display:block;margin-bottom:4px}
 .seg{display:flex;gap:6px;margin-bottom:14px}
 .seg button{flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--mute);font-weight:700;cursor:pointer}
 .seg button.sel{background:var(--panel);color:var(--ink);border-color:var(--mute)}
@@ -183,8 +191,15 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
     </div>
   </section>
   <div class="note" id="note" hidden></div>
-  <div class="seg" id="seg" hidden><button data-v="shared" class="sel">Sdílený rozvrh</button><button data-v="mine">Můj rozvrh</button></div>
+  <div class="seg" id="seg"><button data-v="shared" class="sel">Sdílený rozvrh</button><button data-v="mine">Můj rozvrh</button></div>
   <div class="note" id="pfHint" hidden>Bez přihlášení jsou tvé osobní bloky jen v tomto prohlížeči. <button class="btn" id="mineLogin">Přihlásit se</button></div>
+  <section class="nos" id="noShared" hidden>
+    <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c3 .2 5 2.4 5 5.3"/></svg>
+    <h3>Žádný sdílený rozvrh nemáš otevřený</h3>
+    <p>Sdílený rozvrh má vlastní odkaz, takže ho můžeš poslat třídě, týmu nebo rodině. Vytvoř si nový, nebo otevři odkaz, který ti někdo poslal. Uloží se do seznamu.</p>
+    <button class="btn primary" id="nsOpen">Vytvořit sdílený rozvrh</button>
+    <div id="nsKnown"></div>
+  </section>
   <div class="tabs" id="tabs"></div>
   <div class="dayname"><span id="dayTitle"></span><small id="dayInfo"></small></div>
   <div class="dbar" id="dbar" hidden></div>
@@ -550,7 +565,7 @@ function tick(){
   if(!timerOn)return;
   const now=new Date(),s=now.getHours()*3600+now.getMinutes()*60+now.getSeconds();
   const td=todayIdx();
-  const bl=[...state.days[td].map(b=>({...b,own:false})),...mine[td].map(b=>({...b,own:true}))].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
+  const bl=[...(T?state.days[td]:[]).map(b=>({...b,own:false})),...mine[td].map(b=>({...b,own:true}))].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
   const act=b=>s>=secs(b.start)&&s<secs(b.end);
   const cur=bl.find(b=>b.own&&act(b))||bl.find(act);
   let name,time,lbl='',nm='',nc=null,color='#3a4256',pct=0,key,rem=0;
@@ -637,12 +652,14 @@ function setRO(){
   $('adminBtn').hidden=!(profile&&profile.admin);
   $('ttl').textContent='Časové bloky';
   if(T&&schedName)document.title=schedName;
-  $('seg').hidden=!T;
-  document.querySelector('#seg [data-v=shared]').textContent=schedName||'Sdílený rozvrh';
+  const none=!T&&view==='shared';
+  $('editor').classList.toggle('noshared',none);$('noShared').hidden=!none;
+  if(none)drawKnownHere();
+  document.querySelector('#seg [data-v=shared]').textContent=T?(schedName||'Sdílený rozvrh'):'Sdílené rozvrhy';
   document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('sel',b.dataset.v===view));
   $('pfOut').hidden=!!profile;$('pfIn').hidden=!profile;$('pfHint').hidden=!(view==='mine'&&!profile);$('loginBtn').textContent=profile?profile.name:'Přihlásit se';
   $('pfWho').textContent=profile?profile.name:'';
-  note(missing&&view!=='mine'?'Tenhle rozvrh neexistuje nebo byl smazán.':view==='mine'
+  note(none?'Sdílený rozvrh zatím nemáš otevřený. Vytvoř si ho, nebo otevři odkaz od někoho jiného.':missing&&view!=='mine'?'Tenhle rozvrh neexistuje nebo byl smazán.':view==='mine'
     ?(profile?'Můj rozvrh: uložený v tvém profilu, máš ho na všech zařízeních.':'Můj rozvrh: zatím jen v tomto prohlížeči.')+(T?' Přidá se ke sdílenému a při překrytí má přednost.':'')
     :canWrite?'Sdílený rozvrh: změny uvidí všichni během několika sekund.':'Sdílený rozvrh jen pro čtení. Pro úpravy klikni na „Odemknout úpravy“.');
   render();
@@ -674,7 +691,7 @@ function placeMarker(){
 function nowCard(){
   if(timerOn)return;
   const now=new Date(),s=now.getHours()*3600+now.getMinutes()*60+now.getSeconds(),td=todayIdx();
-  const bl=[...state.days[td].map(b=>({...b,own:false})),...mine[td].map(b=>({...b,own:true}))].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
+  const bl=[...(T?state.days[td]:[]).map(b=>({...b,own:false})),...mine[td].map(b=>({...b,own:true}))].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
   const act=b=>s>=secs(b.start)&&s<secs(b.end);
   const cur=bl.find(b=>b.own&&act(b))||bl.find(act);
   const nxt=cur?bl.find(b=>secs(b.start)>=secs(cur.end)):bl.find(b=>secs(b.start)>s);
@@ -847,6 +864,16 @@ function schDraw(){
   });
   if(!items.length){const p=document.createElement('p');p.className='hint';p.textContent='Zatím žádné sdílené. Vytvoř nový níže, nebo otevři odkaz, který ti někdo poslal – uloží se sem sám.';list.append(p);}
 }
+function drawKnownHere(){
+  const box=$('nsKnown');box.textContent='';
+  const l=knownList();if(!l.length)return;
+  const h=document.createElement('b');h.textContent='Moje sdílené rozvrhy';box.append(h);
+  l.forEach(x=>{
+    const r=document.createElement('div');r.className='srow';
+    const a=document.createElement('a');a.href=urlFor(x.t);a.textContent=x.name;r.append(a);box.append(r);
+  });
+}
+$('nsOpen').onclick=()=>$('schBtn').click();
 $('schBtn').onclick=()=>{$('nsErr').textContent='';$('nsDone').hidden=true;schDraw();sch.showModal();};
 $('schClose').onclick=()=>sch.close();
 $('nsCreate').onclick=async()=>{
