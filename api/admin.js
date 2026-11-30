@@ -58,7 +58,7 @@ module.exports = async (req, res) => {
         keys.slice(0, 200).forEach((k, i) => {
           try {
             const p = JSON.parse(vals[i]);
-            users.push({ key: k.slice('profile:'.length), name: p.display || k.slice(8), blocks: (p.days || []).flat().length });
+            users.push({ key: k.slice('profile:'.length), name: p.display || k.slice(8), blocks: (Array.isArray(p.mines) ? p.mines.flatMap(m => m.days.flat()) : (p.days || []).flat()).length });
           } catch (e) {}
         });
       }
