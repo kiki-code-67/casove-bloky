@@ -27,6 +27,19 @@ html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
 .chip:hover{color:var(--ink)}
 .chip.sel{color:var(--ink);border-bottom-color:var(--accent)}
 .chip.plus{margin-left:auto;color:var(--accent);max-width:none}
+.datebar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.datebar .hint{width:100%;margin:0;color:var(--mute);font-size:.85rem}
+#editor.datemode #copy{display:none}
+.calhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.calhead h2{margin:0;text-transform:capitalize;font-size:1.1rem}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.calgrid .ch{text-align:center;color:var(--mute);font-size:.8rem;font-weight:700;padding:4px 0}
+.cd{position:relative;aspect-ratio:1;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+.cd:hover{border-color:var(--mute)}
+.cd.today{border-color:var(--accent)}
+.cd.sel{background:var(--panel);box-shadow:inset 0 0 0 2px var(--accent)}
+.cd i{position:absolute;bottom:6px;left:50%;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--accent)}
+.tab.cal{color:var(--accent)}
 .seg{display:flex;gap:6px;margin-bottom:14px}
 .seg button{flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--mute);font-weight:700;cursor:pointer}
 .seg button.sel{background:var(--panel);color:var(--ink);border-color:var(--mute)}
@@ -207,6 +220,11 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
     <div id="nsKnown"></div>
   </section>
   <div class="tabs" id="tabs"></div>
+  <div class="datebar" id="dateBar" hidden>
+    <label class="opt"><input type="checkbox" id="skipWeekly"> V tento den nepoužít týdenní bloky</label>
+    <button class="btn" id="dateBack">Zpět na týdenní rozvrh</button>
+    <p class="hint" id="dateWeekly"></p>
+  </div>
   <div class="dayname"><span id="dayTitle"></span><small id="dayInfo"></small></div>
   <div class="dbar" id="dbar" hidden></div>
   <div class="dticks" id="dticks" hidden></div>
@@ -238,6 +256,13 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
   <div id="tNext"><i id="nDot"></i><div><div id="nLbl"></div><div id="nName"></div></div></div>
   <div id="tBar"><div id="tFill"></div></div>
 </section>
+
+<dialog id="calDlg">
+  <div class="calhead"><button class="btn" id="calPrev" aria-label="Předchozí měsíc">‹</button><h2 id="calTitle"></h2><button class="btn" id="calNext" aria-label="Další měsíc">›</button></div>
+  <p class="hint">Klikni na datum a přidej k němu bloky. Dny, které mají vlastní bloky, mají tečku.</p>
+  <div class="calgrid" id="calGrid"></div>
+  <div class="foot"><button class="btn" id="calToday">Dnes</button><button class="btn primary" id="calClose">Zavřít</button></div>
+</dialog>
 
 <dialog id="pfDlg">
   <h2>Profil</h2>
@@ -318,16 +343,40 @@ try{mine=JSON.parse(localStorage.getItem(KEY+'-mine'));}catch(e){}
 if(!Array.isArray(mine)||mine.length!==7)mine=[[],[],[],[],[],[],[]];
 const D=()=>view==='mine'?mine:state.days;
 const can=()=>view==='mine'||canWrite;
+/* ----- kalendář: bloky na konkrétní data ----- */
+const dkey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const fromKey=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d);};
+const wdOf=d=>(d.getDay()+6)%7;
+const asObj=o=>(o&&typeof o==='object'&&!Array.isArray(o))?o:{};
+state.dates=asObj(state.dates);if(!T)state.dates={};
+let mineDates={};try{mineDates=asObj(JSON.parse(localStorage.getItem(KEY+'-minedates')));}catch(e){}
+let selDate=null;   /* vybrané konkrétní datum, jinak se upravuje týdenní den */
+const DD=()=>view==='mine'?mineDates:state.dates;
+const dEntry=(k,create)=>{const o=DD();if(!o[k]){if(!create)return null;o[k]={blocks:[],skip:false};}return o[k];};
+const B=()=>{if(!selDate)return B();const e=dEntry(selDate,can());return e?e.blocks:[];};
+const cleanDates=o=>{Object.keys(o).forEach(k=>{const e=o[k];if(!e||!Array.isArray(e.blocks)||(!e.blocks.length&&!e.skip))delete o[k];});};
+const normDates=o=>JSON.stringify(Object.fromEntries(Object.entries(asObj(o)).filter(([k,v])=>v&&v.blocks&&(v.blocks.length||v.skip))));
+function effShared(d){
+  if(!T)return [];
+  const e=state.dates[dkey(d)];
+  return [...(e&&e.skip?[]:state.days[wdOf(d)]),...(e?e.blocks:[])];
+}
+function effMine(d){
+  const e=mineDates[dkey(d)];
+  return [...(e&&e.skip?[]:mine[wdOf(d)]),...(e?e.blocks:[])];
+}
+const effView=d=>view==='mine'?effMine(d):effShared(d);
 let profile=null,mT=null,mPending=false,mPushing=false,known=0;
 try{profile=JSON.parse(localStorage.getItem(KEY+'-profile'));}catch(e){}
 if(!profile||!profile.name||!profile.pin)profile=null;
-function localMineSave(){try{localStorage.setItem(KEY+'-mine',JSON.stringify(mine));return true;}catch(e){return false;}}
+function localMineSave(){try{cleanDates(mineDates);localStorage.setItem(KEY+'-mine',JSON.stringify(mine));localStorage.setItem(KEY+'-minedates',JSON.stringify(mineDates));return true;}catch(e){return false;}}
 function save(){
   if(view==='mine'){
     if(!localMineSave()){alert('Úložiště prohlížeče je plné. Zkus menší obrázek, nebo se přihlas do profilu.');return false;}
     if(profile){mPending=true;clearTimeout(mT);mT=setTimeout(pushMine,700);}
     return true;
   }
+  cleanDates(state.dates);
   try{localStorage.setItem(SKEY,JSON.stringify(state));}catch(e){}   /* lokální kopie */
   if(canWrite){pendingPush=true;clearTimeout(saveT);saveT=setTimeout(push,600);}
   return true;
@@ -339,7 +388,7 @@ async function push(){
   if(pushing){saveT=setTimeout(push,300);return;}
   pushing=true;pendingPush=false;
   try{
-    const r=await api({days:state.days});
+    const r=await api({days:state.days,dates:state.dates});
     if(r.status===401){canWrite=false;pw=null;try{localStorage.removeItem(SKEY+'-pw');}catch(e){}setRO();}
     else if(!r.ok)note('Nepodařilo se uložit. Zkus to za chvíli znovu.');
     else{const j=await r.json().catch(()=>({}));known=Math.max(known,j.updated||0);}
@@ -354,15 +403,24 @@ const valid=b=>b.start&&b.end&&secs(b.end)>secs(b.start);
 
 /* ---------- Editor ---------- */
 function renderTabs(){
-  $('tabs').innerHTML=SHORT.map((s,i)=>`<button class="tab${i===sel?' sel':''}${i===todayIdx()?' today':''}" data-d="${i}" title="${DAYS[i]}">${s}</button>`).join('');
+  $('tabs').innerHTML=SHORT.map((s,i)=>`<button class="tab${!selDate&&i===sel?' sel':''}${i===todayIdx()?' today':''}" data-d="${i}" title="${DAYS[i]}">${s}</button>`).join('')
+    +`<button class="tab cal${selDate?' sel':''}" data-cal title="Kalendář">Kalendář</button>`;
 }
 let dirty=false;
 function render(){
   dirty=false;
-  D()[sel].sort((a,c)=>secs(a.start||'00:00')-secs(c.start||'00:00'));
+  B().sort((a,c)=>secs(a.start||'00:00')-secs(c.start||'00:00'));
   renderTabs();
-  $('dayTitle').textContent=DAYS[sel]+(sel===todayIdx()?' (dnes)':'');
-  const blocks=D()[sel];
+  $('editor').classList.toggle('datemode',!!selDate);
+  $('dateBar').hidden=!selDate;
+  if(selDate){
+    const d=fromKey(selDate),e=dEntry(selDate,false);
+    $('dayTitle').textContent=DAYS[wdOf(d)]+' '+d.getDate()+'. '+(d.getMonth()+1)+'. '+d.getFullYear()+(selDate===dkey(new Date())?' (dnes)':'');
+    $('skipWeekly').checked=!!(e&&e.skip);$('skipWeekly').disabled=!can();
+    const wk=(view==='mine'?mine:state.days)[wdOf(d)].filter(valid);
+    $('dateWeekly').textContent=e&&e.skip?'Týdenní bloky se tento den nepoužijí.':(wk.length?'Platí i týdenní bloky tohoto dne: '+wk.map(b=>b.start+' '+(b.name||'Blok')).join(', ')+'.':'Tento den nemá žádné týdenní bloky.');
+  }else $('dayTitle').textContent=DAYS[sel]+(sel===todayIdx()?' (dnes)':'');
+  const blocks=B();
   const total=blocks.filter(valid).reduce((a,b)=>a+secs(b.end)-secs(b.start),0);
   $('dayInfo').textContent=blocks.length?`${blocks.length} bloků, celkem ${Math.floor(total/3600)} h ${Math.round(total%3600/60)} min`:'';
   const list=$('list');
@@ -385,10 +443,14 @@ function render(){
   if(!can())list.querySelectorAll('input,button').forEach(x=>x.disabled=true);
   drawBar();nowCard();drawSwitch();
 }
-$('tabs').onclick=e=>{const t=e.target.closest('.tab');if(t){sel=+t.dataset.d;render();}};
+$('tabs').onclick=e=>{
+  const t=e.target.closest('.tab');if(!t)return;
+  if(t.dataset.cal!==undefined){openCal();return;}
+  sel=+t.dataset.d;selDate=null;render();
+};
 $('list').addEventListener('change',e=>{
   const row=e.target.closest('.row');if(!row)return;
-  const b=D()[sel][+row.dataset.i],k=e.target.dataset.k;
+  const b=B()[+row.dataset.i],k=e.target.dataset.k;
   b[k]=e.target.value;
   save();
   if(k==='start'||k==='end'){dirty=true;return;}  /* čas se jen uloží, přerenderuje se až po opuštění řádku */
@@ -408,20 +470,20 @@ $('list').addEventListener('click',e=>{
   const im=e.target.closest('[data-img]');
   if(im){openImg(+im.closest('.row').dataset.i);return;}
   if(!e.target.matches('[data-del]'))return;
-  D()[sel].splice(+e.target.closest('.row').dataset.i,1);save();render();
+  B().splice(+e.target.closest('.row').dataset.i,1);save();render();
 });
 $('add').onclick=()=>{
   const now=new Date(),cur=now.getHours()*3600+now.getMinutes()*60;
   const s=Math.min(Math.ceil(cur/3600)*3600,82800),e=Math.min(s+3600,86340);  /* od nejbližší celé hodiny */
   const f=n=>String(Math.floor(n/3600)).padStart(2,'0')+':'+String(Math.floor(n%3600/60)).padStart(2,'0');
-  D()[sel].push({id:uid(),name:'Nový blok',start:f(s),end:f(e),color:PAL[D()[sel].length%PAL.length]});
+  B().push({id:uid(),name:'Nový blok',start:f(s),end:f(e),color:PAL[B().length%PAL.length]});
   save();render();
 };
 $('copy').onchange=e=>{
   const v=e.target.value;e.target.value='';
   if(!v)return;
-  const clone=()=>D()[sel].map(b=>({...b,id:uid()}));
-  if(v==='clear'){if(confirm('Vymazat všechny bloky dne '+DAYS[sel]+'?'))D()[sel]=[];}
+  const clone=()=>B().map(b=>({...b,id:uid()}));
+  if(v==='clear'){if(confirm('Vymazat všechny bloky dne '+DAYS[sel]+'?'))B().length=0;}
   else{
     const targets=(v==='work'?[0,1,2,3,4]:[0,1,2,3,4,5,6]).filter(i=>i!==sel);
     if(confirm('Přepsat bloky ve vybraných dnech ('+targets.map(i=>SHORT[i]).join(', ')+')?'))targets.forEach(i=>D()[i]=clone());
@@ -452,7 +514,7 @@ function drawPv(){
   $('zoom').value=pend.pos.z;$('opac').value=pend.op;
 }
 function openImg(i){
-  const b=D()[sel][i];imgI=i;
+  const b=B()[i];imgI=i;
   pend={file:null,src:imgSrc(b),pos:{...DEF,...b.imgPos},op:b.imgOp||42};
   $('pv').style.setProperty('--c',b.color);$('pvName').textContent=b.name||'Blok';
   $('imgPick').hidden=!assets;$('imgDel').hidden=!b.img;$('imgSave').disabled=false;
@@ -460,7 +522,7 @@ function openImg(i){
 }
 function loadPending(src,file){pend.src=src;pend.file=file;pend.pos={...DEF};drawPv();}
 async function commit(remove){
-  const b=D()[sel][imgI];let url=b.img||'';
+  const b=B()[imgI];let url=b.img||'';
   if(remove)url='';
   else if(pend.file){
     $('imgSave').disabled=true;
@@ -571,7 +633,7 @@ function tick(){
   if(!timerOn)return;
   const now=new Date(),s=now.getHours()*3600+now.getMinutes()*60+now.getSeconds();
   const td=todayIdx();
-  const bl=[...(T?state.days[td]:[]).map(b=>({...b,own:false})),...mine[td].map(b=>({...b,own:true}))].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
+  const bl=[...effShared(now).map(b=>({...b,own:false})),...effMine(now).map(b=>({...b,own:true}))].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
   const act=b=>s>=secs(b.start)&&s<secs(b.end);
   const cur=bl.find(b=>b.own&&act(b))||bl.find(act);
   let name,time,lbl='',nm='',nc=null,color='#3a4256',pct=0,key,rem=0;
@@ -673,7 +735,7 @@ function setRO(){
 $('seg').onclick=e=>{const b=e.target.closest('button');if(b){view=b.dataset.v;setRO();}};
 /* ---------- Přehled dne a karta „Právě teď“ ---------- */
 function drawBar(){
-  const bar=$('dbar'),tk=$('dticks'),bl=D()[sel].filter(valid);
+  const bar=$('dbar'),tk=$('dticks'),bl=(selDate?effView(fromKey(selDate)):B()).filter(valid);
   bar.hidden=tk.hidden=!bl.length;bar.textContent='';tk.textContent='';
   if(!bl.length)return;
   const lo=Math.min(6*3600,Math.floor(Math.min(...bl.map(b=>secs(b.start)))/3600)*3600);
@@ -697,7 +759,7 @@ function placeMarker(){
 function nowCard(){
   if(timerOn)return;
   const now=new Date(),s=now.getHours()*3600+now.getMinutes()*60+now.getSeconds(),td=todayIdx();
-  const bl=[...(T?state.days[td]:[]).map(b=>({...b,own:false})),...mine[td].map(b=>({...b,own:true}))].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
+  const bl=[...effShared(now).map(b=>({...b,own:false})),...effMine(now).map(b=>({...b,own:true}))].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
   const act=b=>s>=secs(b.start)&&s<secs(b.end);
   const cur=bl.find(b=>b.own&&act(b))||bl.find(act);
   const nxt=cur?bl.find(b=>secs(b.start)>=secs(cur.end)):bl.find(b=>secs(b.start)>s);
@@ -718,6 +780,32 @@ function nowCard(){
 }
 setInterval(()=>{if(!timerOn&&!document.hidden){nowCard();placeMarker();}},1000);
 
+/* ---------- Kalendář ---------- */
+const calDlg=$('calDlg');let calM=null;
+function drawCal(){
+  const box=$('calGrid');box.textContent='';
+  const y=calM.getFullYear(),mo=calM.getMonth();
+  $('calTitle').textContent=calM.toLocaleDateString('cs-CZ',{month:'long',year:'numeric'});
+  SHORT.forEach(t=>{const h=document.createElement('div');h.className='ch';h.textContent=t;box.append(h);});
+  for(let i=0;i<wdOf(new Date(y,mo,1));i++)box.append(document.createElement('div'));
+  const today=dkey(new Date());
+  for(let d=1;d<=new Date(y,mo+1,0).getDate();d++){
+    const k=y+'-'+String(mo+1).padStart(2,'0')+'-'+String(d).padStart(2,'0'),e=DD()[k];
+    const b=document.createElement('button');b.className='cd'+(k===today?' today':'')+(k===selDate?' sel':'');
+    b.textContent=d;
+    if(e&&(e.blocks.length||e.skip))b.append(document.createElement('i'));
+    b.onclick=()=>{selDate=k;calDlg.close();render();};
+    box.append(b);
+  }
+}
+function openCal(){const b=selDate?fromKey(selDate):new Date();calM=new Date(b.getFullYear(),b.getMonth(),1);drawCal();calDlg.showModal();}
+$('calPrev').onclick=()=>{calM=new Date(calM.getFullYear(),calM.getMonth()-1,1);drawCal();};
+$('calNext').onclick=()=>{calM=new Date(calM.getFullYear(),calM.getMonth()+1,1);drawCal();};
+$('calToday').onclick=()=>{const n=new Date();calM=new Date(n.getFullYear(),n.getMonth(),1);drawCal();};
+$('calClose').onclick=()=>calDlg.close();
+$('dateBack').onclick=()=>{selDate=null;render();};
+$('skipWeekly').onchange=e=>{dEntry(selDate,true).skip=e.target.checked;save();render();};
+
 /* ---------- Profil ---------- */
 const papi=b=>fetch('/api/profile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 function dropProfile(msg){
@@ -729,7 +817,7 @@ async function pushMine(){
   if(mPushing){mT=setTimeout(pushMine,300);return;}
   mPushing=true;mPending=false;
   try{
-    const r=await papi({action:'save',name:profile.name,pin:profile.pin,days:mine});
+    const r=await papi({action:'save',name:profile.name,pin:profile.pin,days:mine,dates:mineDates});
     if(r.status===401)dropProfile('Přihlášení k profilu přestalo platit. Přihlas se znovu.');
     else if(!r.ok)note('Nepodařilo se uložit tvůj osobní rozvrh.');
   }catch(e){note('Nepodařilo se uložit tvůj osobní rozvrh. Zkontroluj připojení.');}
@@ -750,30 +838,34 @@ async function loadMine(){
     const j=await r.json();
     mergeKnown(j.known);
     if(profile.admin!==!!j.admin){profile.admin=!!j.admin;try{localStorage.setItem(KEY+'-profile',JSON.stringify(profile));}catch(e){}setRO();}
-    if(JSON.stringify(j.days)===JSON.stringify(mine))return;
+    if(JSON.stringify(j.days)===JSON.stringify(mine)&&normDates(j.dates)===normDates(mineDates))return;
     const ae=document.activeElement;
     if(view==='mine'&&ae&&$('list').contains(ae))return;
-    mine=j.days;localMineSave();render();
+    mine=j.days;mineDates=asObj(j.dates);localMineSave();render();
   }catch(e){}
 }
 async function auth(action){
   const name=$('pfName').value.trim(),pin=$('pfPin').value.trim(),err=t=>{$('pfErr').textContent=t;};
   err('');
   if(!name||!pin){err('Vyplň jméno i PIN.');return;}
-  if(action==='login'&&mine.some(d=>d.length)&&!confirm('Na tomto zařízení máš osobní bloky, které nejsou v profilu. Po přihlášení se nahradí bloky z profilu. Pokračovat?'))return;
-  let days,stripped=false;
-  if(action==='register')days=mine.map(d=>d.map(b=>{
+  if(action==='login'&&(mine.some(d=>d.length)||Object.keys(mineDates).length)&&!confirm('Na tomto zařízení máš osobní bloky, které nejsou v profilu. Po přihlášení se nahradí bloky z profilu. Pokračovat?'))return;
+  let days,dates,stripped=false;
+  const strip=b=>{
     if(b.img&&b.img.startsWith('data:')){stripped=true;const c={...b,img:''};delete c.imgPos;delete c.imgOp;return c;}
     return b;
-  }));
+  };
+  if(action==='register'){
+    days=mine.map(d=>d.map(strip));
+    dates=Object.fromEntries(Object.entries(mineDates).map(([k,e])=>[k,{...e,blocks:e.blocks.map(strip)}]));
+  }
   $('pfLogin').disabled=$('pfReg').disabled=true;
   try{
-    const r=await papi({action,name,pin,days,known:knownList()});
+    const r=await papi({action,name,pin,days,dates,known:knownList()});
     const j=await r.json().catch(()=>({}));
     if(!r.ok){err(j.error||'Něco se nepovedlo, zkus to znovu.');return;}
     profile={name:j.name||name,pin,admin:!!j.admin};
     try{localStorage.setItem(KEY+'-profile',JSON.stringify(profile));}catch(e){}
-    mine=j.days;localMineSave();mergeKnown(j.known);$('pfPin').value='';
+    mine=j.days;mineDates=asObj(j.dates);localMineSave();mergeKnown(j.known);$('pfPin').value='';
     setRO();$('pfDlg').close();
     if(stripped)note('Profil je vytvořený. Obrázky z dosavadních osobních bloků se do něj nepřenesly, nahraj je znovu.');
   }catch(e){err('Nepodařilo se spojit se serverem.');}
@@ -785,8 +877,8 @@ $('pfLogin').onclick=()=>auth('login');
 $('pfReg').onclick=()=>auth('register');
 $('pfPin').addEventListener('keydown',e=>{if(e.key==='Enter')auth('login');});
 $('pfOutBtn').onclick=()=>{
-  profile=null;try{localStorage.removeItem(KEY+'-profile');localStorage.removeItem(KEY+'-mine');localStorage.removeItem(KEY+'-known');}catch(e){}
-  mine=[[],[],[],[],[],[],[]];setRO();$('pfDlg').close();
+  profile=null;try{localStorage.removeItem(KEY+'-profile');localStorage.removeItem(KEY+'-mine');localStorage.removeItem(KEY+'-minedates');localStorage.removeItem(KEY+'-known');}catch(e){}
+  mine=[[],[],[],[],[],[],[]];mineDates={};setRO();$('pfDlg').close();
 };
 
 /* ---------- Více rozvrhů ---------- */
@@ -986,10 +1078,10 @@ async function pull(first){
     if(first){locked=!!j.protected;if(locked&&!pw)canWrite=false;if(T&&j.name){schedName=j.name;remember(T,j.name);}setRO();}
     if(!Array.isArray(j.days)||j.days.length!==7)return;
     if(pushing||pendingPush||(j.updated||0)<known)return;
-    if(JSON.stringify(j.days)===JSON.stringify(state.days))return;
+    if(JSON.stringify(j.days)===JSON.stringify(state.days)&&normDates(j.dates)===normDates(state.dates))return;
     const ae=document.activeElement;
     if(canWrite&&ae&&$('list').contains(ae))return;  /* právě upravuji */
-    state.days=j.days;known=Math.max(known,j.updated||0);
+    state.days=j.days;state.dates=asObj(j.dates);known=Math.max(known,j.updated||0);
     try{localStorage.setItem(SKEY,JSON.stringify(state));}catch(e){}
     render();
   }catch(e){if(first)note('Sdílená data se nepodařilo načíst. Zobrazuji poslední uloženou verzi.');}
