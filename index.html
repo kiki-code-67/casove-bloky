@@ -33,7 +33,17 @@ html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
 .ctx{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-4px 0 16px;padding:9px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--k) 45%,var(--line));background:color-mix(in srgb,var(--k) 9%,transparent);font-size:.9rem;color:var(--mute)}
 .ctx.mine{--k:var(--accent)}.ctx.shared{--k:#b9a4ff}
 .ctx b{flex:none;font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:#12141c;background:var(--k);padding:3px 9px;border-radius:99px}
-.ctx span{flex:1;min-width:200px}
+.ctx span{flex:1;min-width:130px}
+.ctx .acts{display:flex;gap:6px;margin-left:auto}
+.ctx .acts .btn{padding:4px 11px;font-size:.82rem}
+.lnkin{display:flex;gap:8px;width:100%;max-width:460px}
+.lnkin input{flex:1;min-width:0;background:#12141c;border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+.nos .pferr{min-height:0}
+.grp{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--panel);margin-bottom:12px}
+.grp button{display:flex;align-items:center;gap:7px;padding:8px 16px;border:0;border-radius:9px;background:none;color:var(--mute);font:inherit;font-weight:700;cursor:pointer}
+.grp button.mine{--k:var(--accent)}.grp button.shared{--k:#b9a4ff}
+.grp button.sel{background:color-mix(in srgb,var(--k) 18%,transparent);color:var(--ink)}
+.grp button.sel svg{color:var(--k)}
 .chip.sel{color:var(--ink);border-bottom-color:var(--accent)}
 .chip.plus{margin-left:auto;color:var(--accent);max-width:none}
 .seg{display:flex;gap:6px;margin-bottom:14px}
@@ -59,7 +69,7 @@ dialog h3{font-size:.95rem;margin:14px 0 6px}
 .srow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
 .srow a{flex:1;color:var(--ink);font-weight:700;text-decoration:none;overflow-wrap:anywhere}
 .srow a:hover{text-decoration:underline}
-.srow .danger{color:#b3261c;border-color:#b3261c}
+.danger{color:#ff9a9a;border-color:#6b3a3a}
 .now{display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-bottom:18px;background:linear-gradient(135deg,color-mix(in srgb,var(--c,#3a4256) 30%,var(--panel)),var(--panel));transition:background .6s}
 .now-l{flex:1;min-width:200px}
 .now-lbl{font-size:.78rem;text-transform:uppercase;letter-spacing:.09em;color:var(--mute);font-weight:700}
@@ -206,6 +216,7 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
     </div>
   </section>
   <div class="note" id="note" hidden></div>
+  <div class="grp" id="grp" role="tablist"></div>
   <nav class="sw" id="sw"></nav>
   <div class="ctx" id="ctx" hidden></div>
   <div class="seg" id="seg" hidden><button data-v="shared" class="sel">Sdílený rozvrh</button><button data-v="mine">Můj rozvrh</button></div>
@@ -215,6 +226,11 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
     <h3>Žádný sdílený rozvrh nemáš otevřený</h3>
     <p>Sdílený rozvrh má vlastní odkaz, takže ho můžeš poslat třídě, týmu nebo rodině. Vytvoř si nový, nebo otevři odkaz, který ti někdo poslal. Uloží se do seznamu.</p>
     <button class="btn primary" id="nsOpen">Vytvořit sdílený rozvrh</button>
+    <div class="lnkin" id="nsJoin">
+      <input id="joinIn" placeholder="Nebo vlož odkaz na rozvrh" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn" id="joinBtn">Otevřít</button>
+    </div>
+    <div class="pferr" id="joinErr"></div>
     <div id="nsKnown"></div>
   </section>
   <div class="tabs" id="tabs"></div>
@@ -270,6 +286,9 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
   <div id="schCur"></div>
   <h3>Moje sdílené rozvrhy</h3>
   <div id="schList"></div>
+  <h3>Otevřít rozvrh z odkazu</h3>
+  <div class="lnkin"><input id="joinIn2" placeholder="Vlož odkaz od někoho jiného" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" id="joinBtn2">Otevřít</button></div>
+  <div class="pferr" id="joinErr2"></div>
   <h3>Nový sdílený rozvrh</h3>
   <div class="pfrow"><input id="nsName" placeholder="Název (třeba 5.A nebo Tým Brno)" maxlength="40"><input id="nsPw" type="password" placeholder="Heslo pro úpravy (nepovinné)" maxlength="40" autocomplete="new-password"></div>
   <div class="pfrow"><button class="btn primary" id="nsCreate">Vytvořit rozvrh</button></div>
@@ -324,15 +343,49 @@ if(!state||!Array.isArray(state.days)||state.days.length!==7)state=defaults();
 if(!T)state.days=defaults().days;   /* bez odkazu není žádný společný rozvrh, jen můj */
 let assets=null,canWrite=true,saveT=null,pushing=false,pendingPush=false,pw=null,locked=false;
 try{pw=localStorage.getItem(SKEY+'-pw');}catch(e){}
-let view=T?'shared':'mine',mine=null;
-try{mine=JSON.parse(localStorage.getItem(KEY+'-mine'));}catch(e){}
-if(!Array.isArray(mine)||mine.length!==7)mine=[[],[],[],[],[],[],[]];
+let view=T?'shared':'mine',mine=null,pers=null,persId=null;
+const emptyDays=()=>[[],[],[],[],[],[],[]],okDays=d=>Array.isArray(d)&&d.length===7;
+const newId=()=>(Math.random().toString(36)+'000000').slice(2,8);
+try{
+  const o=JSON.parse(localStorage.getItem(KEY+'-pers'));
+  if(o&&Array.isArray(o.list)&&o.list.length&&o.list.every(p=>p&&p.id&&okDays(p.days))){pers=o.list;persId=o.active;}
+}catch(e){}
+if(!pers){   /* starší verze měla jediný osobní rozvrh */
+  let old=null;try{old=JSON.parse(localStorage.getItem(KEY+'-mine'));}catch(e){}
+  pers=[{id:'m1',name:'Můj rozvrh',days:okDays(old)?old:emptyDays()}];
+}
+const curPers=()=>pers.find(p=>p.id===persId)||pers[0];
+persId=curPers().id;mine=curPers().days;   /* mine = bloky právě vybraného osobního rozvrhu */
+const ownBlocks=td=>pers.flatMap(p=>p.days[td].map(b=>({...b,own:true,pn:p.name})));
 const D=()=>view==='mine'?mine:state.days;
 const can=()=>view==='mine'||canWrite;
 let profile=null,mT=null,mPending=false,mPushing=false,known=0;
 try{profile=JSON.parse(localStorage.getItem(KEY+'-profile'));}catch(e){}
 if(!profile||!profile.name||!profile.pin)profile=null;
-function localMineSave(){try{localStorage.setItem(KEY+'-mine',JSON.stringify(mine));return true;}catch(e){return false;}}
+function persSave(){try{localStorage.setItem(KEY+'-pers',JSON.stringify({list:pers,active:persId}));return true;}catch(e){return false;}}
+function localMineSave(){return persSave();}
+function setPers(list){
+  pers=list.map(p=>({id:p.id,name:p.name||'Můj rozvrh',days:okDays(p.days)?p.days:emptyDays()}));
+  if(!pers.length)pers=[{id:'m1',name:'Můj rozvrh',days:emptyDays()}];
+  persId=curPers().id;mine=curPers().days;persSave();
+}
+function persChanged(){persSave();if(profile){mPending=true;clearTimeout(mT);mT=setTimeout(pushMine,300);}setRO();}
+const cleanName=n=>String(n||'').trim().replace(/\s+/g,' ').slice(0,30);
+function addPers(){
+  if(pers.length>=10){alert('Osobních rozvrhů může být nejvýš 10.');return;}
+  const name=cleanName(prompt('Název nového osobního rozvrhu (třeba Škola nebo Posilovna):'));if(!name)return;
+  let id=newId();while(pers.some(p=>p.id===id))id=newId();
+  const p={id,name,days:emptyDays()};pers.push(p);persId=id;mine=p.days;persChanged();
+}
+function renamePers(){
+  const p=curPers(),name=cleanName(prompt('Nový název osobního rozvrhu:',p.name));if(!name)return;
+  p.name=name;persChanged();
+}
+function deletePers(){
+  if(pers.length<2)return;const p=curPers();
+  if(!confirm('Opravdu smazat osobní rozvrh „'+p.name+'“ i s jeho bloky? Nejde to vrátit.'))return;
+  pers=pers.filter(x=>x.id!==p.id);persId=pers[0].id;mine=pers[0].days;persChanged();
+}
 function save(){
   if(view==='mine'){
     if(!localMineSave()){alert('Úložiště prohlížeče je plné. Zkus menší obrázek, nebo se přihlas do profilu.');return false;}
@@ -582,7 +635,7 @@ function tick(){
   if(!timerOn)return;
   const now=new Date(),s=now.getHours()*3600+now.getMinutes()*60+now.getSeconds();
   const td=todayIdx();
-  const bl=[...(T?state.days[td]:[]).map(b=>({...b,own:false})),...mine[td].map(b=>({...b,own:true}))].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
+  const bl=[...(T?state.days[td]:[]).map(b=>({...b,own:false})),...ownBlocks(td)].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
   const act=b=>s>=secs(b.start)&&s<secs(b.end);
   const cur=bl.find(b=>b.own&&act(b))||bl.find(act);
   let name,time,lbl='',nm='',nc=null,color='#3a4256',pct=0,key,rem=0;
@@ -676,16 +729,17 @@ function setRO(){
   document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('sel',b.dataset.v===view));
   $('pfOut').hidden=!!profile;$('pfIn').hidden=!profile;$('pfHint').hidden=!(view==='mine'&&!profile);$('loginBtn').textContent=profile?profile.name:'Přihlásit se';
   $('pfWho').textContent=profile?profile.name:'';
-  const msg=none?'Sdílený rozvrh zatím nemáš otevřený. Vytvoř si ho, nebo otevři odkaz od někoho jiného.':missing&&view!=='mine'?'Tenhle rozvrh neexistuje nebo byl smazán.':view==='mine'
-    ?(profile?'Vidíš jen ty. Je uložený v tvém profilu, takže ho máš na všech zařízeních.':'Vidíš jen ty. Zatím je uložený jen v tomto prohlížeči, přihlas se a budeš ho mít všude.')+(T?' Přidá se ke sdílenému a při překrytí má přednost.':'')
-    :(canWrite?'Změny uvidí všichni, kdo mají odkaz, během několika sekund.':'Jen pro čtení. Pro úpravy klikni na „Odemknout úpravy“.');
-  const ctx=$('ctx'),showCtx=!none&&!(missing&&view!=='mine');
-  ctx.hidden=!showCtx;ctx.className='ctx '+(view==='mine'?'mine':'shared');ctx.textContent='';
+  const mineV=view==='mine',ctx=$('ctx'),showCtx=!none&&!(missing&&!mineV);
+  ctx.hidden=!showCtx;ctx.className='ctx '+(mineV?'mine':'shared');ctx.textContent='';
   if(showCtx){
-    const b=document.createElement('b');b.textContent=view==='mine'?'Osobní rozvrh':'Sdílený rozvrh';
-    const t=document.createElement('span');t.textContent=(view==='shared'&&schedName?'„'+schedName+'“: ':'')+msg;
-    ctx.append(b,t);note('');
-  }else note(msg);
+    const bd=document.createElement('b');bd.textContent=mineV?'Osobní':'Sdílený';
+    const t=document.createElement('span');
+    t.textContent=mineV?(profile?'Vidíš jen ty':'Jen v tomto prohlížeči'):(canWrite?'Změny vidí všichni s odkazem':'Jen pro čtení');
+    const ac=document.createElement('div');ac.className='acts';
+    if(mineV){ac.append(mkb('Přejmenovat',renamePers));if(pers.length>1)ac.append(mkb('Smazat',deletePers,'danger'));}
+    else if(T&&canWrite&&locked)ac.append(mkb('Přejmenovat',renameShared));
+    ctx.append(bd,t,ac);note('');
+  }else note(none?'Sdílený rozvrh zatím nemáš otevřený. Vytvoř si ho, nebo otevři odkaz od někoho jiného.':'Tenhle rozvrh neexistuje nebo byl smazán.');
   render();
 }
 $('seg').onclick=e=>{const b=e.target.closest('button');if(b){view=b.dataset.v;setRO();}};
@@ -715,13 +769,13 @@ function placeMarker(){
 function nowCard(){
   if(timerOn)return;
   const now=new Date(),s=now.getHours()*3600+now.getMinutes()*60+now.getSeconds(),td=todayIdx();
-  const bl=[...(T?state.days[td]:[]).map(b=>({...b,own:false})),...mine[td].map(b=>({...b,own:true}))].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
+  const bl=[...(T?state.days[td]:[]).map(b=>({...b,own:false})),...ownBlocks(td)].filter(valid).sort((a,c)=>secs(a.start)-secs(c.start));
   const act=b=>s>=secs(b.start)&&s<secs(b.end);
   const cur=bl.find(b=>b.own&&act(b))||bl.find(act);
   const nxt=cur?bl.find(b=>secs(b.start)>=secs(cur.end)):bl.find(b=>secs(b.start)>s);
   let lbl='Dnes',name='',sub='',time='',pct=0,color='#3a4256';
   if(cur){
-    lbl='Právě teď'+(T?(cur.own?' · můj rozvrh':' · sdílený'+(schedName?': '+schedName:'')):'');name=cur.name||'Blok';color=cur.color;time=fmt(secs(cur.end)-s);
+    lbl='Právě teď'+((T||pers.length>1)?' · '+(cur.own?cur.pn:(schedName||'sdílený')):'');name=cur.name||'Blok';color=cur.color;time=fmt(secs(cur.end)-s);
     pct=(s-secs(cur.start))/(secs(cur.end)-secs(cur.start))*100;
     sub=nxt?'Dál: '+(nxt.name||'Blok')+' od '+nxt.start:'Poslední blok dne';
   }else if(nxt){
@@ -747,7 +801,7 @@ async function pushMine(){
   if(mPushing){mT=setTimeout(pushMine,300);return;}
   mPushing=true;mPending=false;
   try{
-    const r=await papi({action:'save',name:profile.name,pin:profile.pin,days:mine});
+    const r=await papi({action:'save',name:profile.name,pin:profile.pin,mines:pers});
     if(r.status===401)dropProfile('Přihlášení k profilu přestalo platit. Přihlas se znovu.');
     else if(!r.ok)note('Nepodařilo se uložit tvůj osobní rozvrh.');
   }catch(e){note('Nepodařilo se uložit tvůj osobní rozvrh. Zkontroluj připojení.');}
@@ -768,30 +822,31 @@ async function loadMine(){
     const j=await r.json();
     mergeKnown(j.known);
     if(profile.admin!==!!j.admin){profile.admin=!!j.admin;try{localStorage.setItem(KEY+'-profile',JSON.stringify(profile));}catch(e){}setRO();}
-    if(JSON.stringify(j.days)===JSON.stringify(mine))return;
+    const srv=j.mines||[{id:'m1',name:'Můj rozvrh',days:j.days}];
+    if(JSON.stringify(srv)===JSON.stringify(pers))return;
     const ae=document.activeElement;
     if(view==='mine'&&ae&&$('list').contains(ae))return;
-    mine=j.days;localMineSave();render();
+    setPers(srv);setRO();
   }catch(e){}
 }
 async function auth(action){
   const name=$('pfName').value.trim(),pin=$('pfPin').value.trim(),err=t=>{$('pfErr').textContent=t;};
   err('');
   if(!name||!pin){err('Vyplň jméno i PIN.');return;}
-  if(action==='login'&&mine.some(d=>d.length)&&!confirm('Na tomto zařízení máš osobní bloky, které nejsou v profilu. Po přihlášení se nahradí bloky z profilu. Pokračovat?'))return;
-  let days,stripped=false;
-  if(action==='register')days=mine.map(d=>d.map(b=>{
+  if(action==='login'&&pers.some(p=>p.days.some(d=>d.length))&&!confirm('Na tomto zařízení máš osobní bloky, které nejsou v profilu. Po přihlášení se nahradí bloky z profilu. Pokračovat?'))return;
+  let mines,stripped=false;
+  if(action==='register')mines=pers.map(p=>({id:p.id,name:p.name,days:p.days.map(d=>d.map(b=>{
     if(b.img&&b.img.startsWith('data:')){stripped=true;const c={...b,img:''};delete c.imgPos;delete c.imgOp;return c;}
     return b;
-  }));
+  }))}));
   $('pfLogin').disabled=$('pfReg').disabled=true;
   try{
-    const r=await papi({action,name,pin,days,known:knownList()});
+    const r=await papi({action,name,pin,mines,known:knownList()});
     const j=await r.json().catch(()=>({}));
     if(!r.ok){err(j.error||'Něco se nepovedlo, zkus to znovu.');return;}
     profile={name:j.name||name,pin,admin:!!j.admin};
     try{localStorage.setItem(KEY+'-profile',JSON.stringify(profile));}catch(e){}
-    mine=j.days;localMineSave();mergeKnown(j.known);$('pfPin').value='';
+    setPers(j.mines||[{id:'m1',name:'Můj rozvrh',days:j.days}]);mergeKnown(j.known);$('pfPin').value='';
     setRO();$('pfDlg').close();
     if(stripped)note('Profil je vytvořený. Obrázky z dosavadních osobních bloků se do něj nepřenesly, nahraj je znovu.');
   }catch(e){err('Nepodařilo se spojit se serverem.');}
@@ -804,7 +859,7 @@ $('pfReg').onclick=()=>auth('register');
 $('pfPin').addEventListener('keydown',e=>{if(e.key==='Enter')auth('login');});
 $('pfOutBtn').onclick=()=>{
   profile=null;try{localStorage.removeItem(KEY+'-profile');localStorage.removeItem(KEY+'-mine');localStorage.removeItem(KEY+'-known');}catch(e){}
-  mine=[[],[],[],[],[],[],[]];setRO();$('pfDlg').close();
+  setPers([{id:'m1',name:'Můj rozvrh',days:emptyDays()}]);setRO();$('pfDlg').close();
 };
 
 /* ---------- Více rozvrhů ---------- */
@@ -868,6 +923,12 @@ async function deleteShared(x){
     alert('Rozvrh „'+x.name+'“ nemá heslo, takže ho může smazat jen správce. Můžeš ho aspoň odebrat ze svého seznamu (×).');
   }
 }
+async function renameShared(){
+  const n=prompt('Nový název rozvrhu:',schedName);if(!n)return;
+  const r=await api({action:'update',newName:n});const j=await r.json().catch(()=>({}));
+  if(!r.ok){alert(j.error||'Nepodařilo se přejmenovat.');return;}
+  schedName=j.name;remember(T,schedName);setRO();if(sch.open)schDraw();
+}
 function schDraw(){
   const cur=$('schCur');cur.textContent='';
   const h=document.createElement('div');h.innerHTML='<b></b>';
@@ -877,12 +938,7 @@ function schDraw(){
   if(T&&canWrite&&locked){
     const a=document.createElement('div');a.className='sact';
     a.append(
-      mkb('Přejmenovat',async()=>{
-        const n=prompt('Nový název rozvrhu:',schedName);if(!n)return;
-        const r=await api({action:'update',newName:n});const j=await r.json().catch(()=>({}));
-        if(!r.ok){alert(j.error||'Nepodařilo se přejmenovat.');return;}
-        schedName=j.name;remember(T,schedName);setRO();schDraw();
-      }),
+      mkb('Přejmenovat',renameShared),
       mkb('Změnit heslo',async()=>{
         const n=prompt('Nové heslo pro úpravy (4 až 40 znaků). Nech prázdné, aby rozvrh mohl upravovat každý s odkazem:');
         if(n===null)return;
@@ -925,20 +981,36 @@ const SWICON={
   shared:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.7 0 4.5 2 4.5 5"/></svg>'
 };
 function drawSwitch(){
-  const box=$('sw');box.textContent='';
-  const mk=(kind,label,href,sel)=>{
-    const a=document.createElement('a');a.href=href;a.className='chip '+kind+(sel?' sel':'');
-    a.innerHTML=SWICON[kind];a.append(document.createTextNode(label));
-    a.title=kind==='mine'?'Můj osobní rozvrh (vidíš ho jen ty)':'Sdílený rozvrh: '+label;
-    if(sel)a.setAttribute('aria-current','page');return a;
+  const grp=view==='mine'?'mine':'shared',g=$('grp');g.textContent='';
+  const gb=(kind,label,fn)=>{
+    const b=document.createElement('button');b.type='button';b.className=kind+(grp===kind?' sel':'');
+    b.innerHTML=SWICON[kind];b.append(document.createTextNode(label));
+    b.setAttribute('role','tab');b.setAttribute('aria-selected',String(grp===kind));b.onclick=fn;return b;
   };
-  box.append(mk('mine','Můj rozvrh (osobní)',base,!T));
-  const l=knownList();
-  if(l.length||T){const sp=document.createElement('span');sp.className='sep';box.append(sp);}
-  l.forEach(x=>box.append(mk('shared',x.t===T&&schedName?schedName:x.name,urlFor(x.t),x.t===T)));
-  if(T&&!l.some(x=>x.t===T))box.append(mk('shared',schedName||'Rozvrh',urlFor(T),true));
-  const plus=document.createElement('button');plus.className='chip plus';plus.textContent='+ Sdílený rozvrh';
-  plus.onclick=()=>$('schBtn').click();box.append(plus);
+  g.append(
+    gb('mine','Osobní',()=>{if(T){location.href=base;return;}view='mine';setRO();}),
+    gb('shared','Sdílené',()=>{if(!T){view='shared';setRO();}})
+  );
+  const box=$('sw');box.textContent='';
+  if(grp==='mine'){
+    pers.forEach(p=>{
+      const a=document.createElement('button');a.type='button';a.className='chip mine'+(p.id===persId?' sel':'');
+      a.textContent=p.name;a.title=p.name;
+      a.onclick=()=>{if(p.id===persId)return;persId=p.id;mine=p.days;persSave();setRO();};
+      box.append(a);
+    });
+    if(pers.length<10){const plus=document.createElement('button');plus.className='chip plus';plus.textContent='+ Nový osobní';plus.onclick=addPers;box.append(plus);}
+  }else{
+    const mk=(label,href,sel)=>{
+      const a=document.createElement('a');a.href=href;a.className='chip shared'+(sel?' sel':'');a.textContent=label;a.title=label;
+      if(sel)a.setAttribute('aria-current','page');return a;
+    };
+    const l=knownList();
+    l.forEach(x=>box.append(mk(x.t===T&&schedName?schedName:x.name,urlFor(x.t),x.t===T)));
+    if(T&&!l.some(x=>x.t===T))box.append(mk(schedName||'Rozvrh',urlFor(T),true));
+    const plus=document.createElement('button');plus.className='chip plus';plus.textContent='+ Sdílený rozvrh';
+    plus.onclick=()=>$('schBtn').click();box.append(plus);
+  }
 }
 function drawKnownHere(){
   const box=$('nsKnown');box.textContent='';
@@ -950,6 +1022,30 @@ function drawKnownHere(){
   });
 }
 $('nsOpen').onclick=()=>$('schBtn').click();
+/* otevření sdíleného rozvrhu z vloženého odkazu (nebo jen z šestiznakového kódu) */
+async function joinByLink(inp,errEl,btn){
+  const err=t=>{errEl.textContent=t;};err('');
+  const v=inp.value.trim();if(!v){err('Vlož odkaz na rozvrh.');return;}
+  let t='';
+  try{t=new URL(v,location.href).searchParams.get('t')||'';}catch(e){}
+  if(!t&&/^[a-z0-9]{6}$/i.test(v))t=v;
+  t=t.toLowerCase();
+  if(!/^[a-z0-9]{6}$/.test(t)){err('Tohle nevypadá jako odkaz na rozvrh. Má končit třeba ?t=abc123.');return;}
+  btn.disabled=true;
+  try{
+    const r=await fetch('/api/schedule?t='+encodeURIComponent(t),{cache:'no-store'});
+    if(r.status===404){err('Takový rozvrh neexistuje nebo byl smazán.');return;}
+    if(!r.ok)throw 0;
+    const j=await r.json();
+    remember(t,j.name||'Rozvrh');
+    location.href=urlFor(t);
+  }catch(e){err('Nepodařilo se spojit se serverem.');}
+  finally{btn.disabled=false;}
+}
+$('joinBtn').onclick=()=>joinByLink($('joinIn'),$('joinErr'),$('joinBtn'));
+$('joinIn').addEventListener('keydown',e=>{if(e.key==='Enter')$('joinBtn').click();});
+$('joinBtn2').onclick=()=>joinByLink($('joinIn2'),$('joinErr2'),$('joinBtn2'));
+$('joinIn2').addEventListener('keydown',e=>{if(e.key==='Enter')$('joinBtn2').click();});
 $('schBtn').onclick=()=>{$('nsErr').textContent='';$('nsDone').hidden=true;schDraw();sch.showModal();};
 $('schClose').onclick=()=>sch.close();
 $('nsCreate').onclick=async()=>{
