@@ -24,6 +24,11 @@ const same = (a, b) => {
 };
 const validDays = d =>
   Array.isArray(d) && d.length === 7 && d.every(Array.isArray) && JSON.stringify(d).length < 150000;
+// kalendář: bloky na konkrétní data { 'RRRR-MM-DD': { blocks: [...], skip: true/false } }
+const validDates = o =>
+  !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length <= 500 &&
+  Object.entries(o).every(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && v && Array.isArray(v.blocks) && v.blocks.length <= 60) &&
+  JSON.stringify(o).length < 150000;
 const validName = n => typeof n === 'string' && n.trim().length >= 2 && n.trim().length <= 40;
 const validPw = p => typeof p === 'string' && p.length >= 4 && p.length <= 40;
 const newSlug = () => {
@@ -55,7 +60,7 @@ module.exports = async (req, res) => {
         if (!SLUG_RE.test(t)) return res.status(404).json({ error: 'Rozvrh neexistuje.' });
         const p = await loadSch(t);
         if (!p) return res.status(404).json({ error: 'Rozvrh neexistuje.' });
-        return res.status(200).json({ name: p.name, days: p.days, updated: p.updated || 0, protected: !!p.hash });
+        return res.status(200).json({ name: p.name, days: p.days, dates: p.dates || {}, updated: p.updated || 0, protected: !!p.hash });
       }
       return res.status(404).json({ error: 'Rozvrh neexistuje.' });
     }
@@ -74,7 +79,7 @@ module.exports = async (req, res) => {
       let slug = newSlug();
       while (await redis(['GET', 'sch:' + slug])) slug = newSlug();
       const updated = Date.now();
-      const p = { name: body.name.trim(), days: [[], [], [], [], [], [], []], updated };
+      const p = { name: body.name.trim(), days: [[], [], [], [], [], [], []], dates: {}, updated };
       if (pwd) {
         p.salt = crypto.randomBytes(16).toString('hex');
         p.hash = hash(pwd, p.salt);
@@ -127,6 +132,10 @@ module.exports = async (req, res) => {
         return res.status(200).json({ ok: true, name: p.name });
       }
       if (!validDays(body.days)) return res.status(400).json({ error: 'Neplatná data.' });
+      if (body.dates !== undefined) {
+        if (!validDates(body.dates)) return res.status(400).json({ error: 'Neplatná data kalendáře.' });
+        p.dates = body.dates;
+      }
       p.days = body.days;
       p.updated = Date.now();
       await redis(['SET', 'sch:' + t, JSON.stringify(p)]);
