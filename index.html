@@ -800,7 +800,11 @@ function schDraw(){
   const h=document.createElement('div');h.innerHTML='<b></b>';
   h.firstChild.textContent='Právě otevřeno: '+(T?(schedName||'Rozvrh'):'Můj rozvrh');
   cur.append(h);
-  if(T)cur.append(linkRow(urlFor(T)));
+  if(T){
+    cur.append(linkRow(urlFor(T)));
+    const back=document.createElement('a');back.href=base;back.textContent='← Zpět na můj rozvrh';
+    back.style.cssText='display:block;margin:4px 0 10px;color:var(--accent);font-weight:700;text-decoration:none';cur.append(back);
+  }
   if(T&&canWrite&&locked){
     const a=document.createElement('div');a.className='sact';
     a.append(
@@ -833,7 +837,7 @@ function schDraw(){
     const n=document.createElement('p');n.textContent='Pro úpravy tohoto rozvrhu klikni na „Odemknout úpravy“ a zadej jeho heslo.';cur.append(n);
   }
   const list=$('schList');list.textContent='';
-  const items=[{t:'',name:'Můj rozvrh'},...knownList()];
+  const items=knownList();
   items.forEach(x=>{
     const r=document.createElement('div');r.className='srow';
     const a=document.createElement('a');a.href=urlFor(x.t);a.textContent=x.name+(x.t===T?' (otevřeno)':'');
@@ -841,7 +845,7 @@ function schDraw(){
     if(x.t)r.append(mkb('×',()=>{forget(x.t);schDraw();},'x'));
     list.append(r);
   });
-  if(items.length===1){const p=document.createElement('p');p.className='hint';p.textContent='Zatím žádné sdílené. Vytvoř nový níže, nebo otevři odkaz, který ti někdo poslal – uloží se sem sám.';list.append(p);}
+  if(!items.length){const p=document.createElement('p');p.className='hint';p.textContent='Zatím žádné sdílené. Vytvoř nový níže, nebo otevři odkaz, který ti někdo poslal – uloží se sem sám.';list.append(p);}
 }
 $('schBtn').onclick=()=>{$('nsErr').textContent='';$('nsDone').hidden=true;schDraw();sch.showModal();};
 $('schClose').onclick=()=>sch.close();
