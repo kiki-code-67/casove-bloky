@@ -23,6 +23,11 @@ const same = (a, b) => {
 };
 const validDays = d =>
   Array.isArray(d) && d.length === 7 && d.every(Array.isArray) && JSON.stringify(d).length < 150000;
+// kalendář: bloky na konkrétní data { 'RRRR-MM-DD': { blocks: [...], skip: true/false } }
+const validDates = o =>
+  !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length <= 500 &&
+  Object.entries(o).every(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && v && Array.isArray(v.blocks) && v.blocks.length <= 60) &&
+  JSON.stringify(o).length < 150000;
 // seznam sdílených rozvrhů, které uživatel vytvořil nebo otevřel přes odkaz: [{t, name}]
 const cleanKnown = k =>
   (Array.isArray(k) ? k : [])
@@ -56,10 +61,11 @@ module.exports = async (req, res) => {
       p = {
         display, salt, hash: hash(pin, salt),
         days: validDays(b.days) ? b.days : [[], [], [], [], [], [], []],
+        dates: validDates(b.dates) ? b.dates : {},
         known: cleanKnown(b.known),
       };
       await redis(['SET', key, JSON.stringify(p)]);
-      return res.status(200).json({ ok: true, name: p.display, days: p.days, known: p.known, admin: name === ADMIN });
+      return res.status(200).json({ ok: true, name: p.display, days: p.days, dates: p.dates || {}, known: p.known, admin: name === ADMIN });
     }
 
     // všechno ostatní vyžaduje existující profil a správný PIN
@@ -79,7 +85,7 @@ module.exports = async (req, res) => {
         p.display = display;
         await redis(['SET', key, JSON.stringify(p)]);
       }
-      return res.status(200).json({ ok: true, name: p.display, days: p.days, known: p.known || [], admin: name === ADMIN });
+      return res.status(200).json({ ok: true, name: p.display, days: p.days, dates: p.dates || {}, known: p.known || [], admin: name === ADMIN });
     }
 
     if (b.action === 'known') {
@@ -90,6 +96,10 @@ module.exports = async (req, res) => {
 
     if (b.action === 'save') {
       if (!validDays(b.days)) return res.status(400).json({ error: 'Neplatná data.' });
+      if (b.dates !== undefined) {
+        if (!validDates(b.dates)) return res.status(400).json({ error: 'Neplatná data kalendáře.' });
+        p.dates = b.dates;
+      }
       p.days = b.days;
       await redis(['SET', key, JSON.stringify(p)]);
       return res.status(200).json({ ok: true });
