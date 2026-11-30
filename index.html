@@ -738,7 +738,13 @@ function setRO(){
     t.textContent=mineV?(profile?'Vidíš jen ty':'Jen v tomto prohlížeči'):(missing?'Tenhle rozvrh neexistuje nebo byl smazán.':canWrite?'Změny vidí všichni s odkazem':'Jen pro čtení');
     const ac=document.createElement('div');ac.className='acts';
     if(mineV){ac.append(mkb('Přejmenovat',renamePers));if(pers.length>1)ac.append(mkb('Smazat',deletePers,'danger'));}
-    else if(T&&canWrite&&locked&&!missing)ac.append(mkb('Přejmenovat',renameShared));
+    else if(T){
+      if(canWrite&&locked&&!missing)ac.append(mkb('Přejmenovat',renameShared));
+      ac.append(mkb('Odebrat ze seznamu',()=>{
+        if(!confirm('Odebrat tenhle rozvrh jen z tvého seznamu? Ostatním zůstane a kdykoli ho znovu otevřeš přes odkaz.'))return;
+        forget(T);location.href=base;
+      }));
+    }
     ctx.append(bd,t,ac);
   }
   render();
@@ -821,7 +827,7 @@ async function loadMine(){
     if(r.status===401){dropProfile('Přihlášení k profilu přestalo platit. Přihlas se znovu.');return;}
     if(!r.ok)return;
     const j=await r.json();
-    mergeKnown(j.known);
+    mergeKnown(j.known);pruneKnown();
     if(profile.admin!==!!j.admin){profile.admin=!!j.admin;try{localStorage.setItem(KEY+'-profile',JSON.stringify(profile));}catch(e){}setRO();}
     const srv=j.mines||[{id:'m1',name:'Můj rozvrh',days:j.days}];
     if(JSON.stringify(srv)===JSON.stringify(pers))return;
@@ -847,7 +853,7 @@ async function auth(action){
     if(!r.ok){err(j.error||'Něco se nepovedlo, zkus to znovu.');return;}
     profile={name:j.name||name,pin,admin:!!j.admin};
     try{localStorage.setItem(KEY+'-profile',JSON.stringify(profile));}catch(e){}
-    setPers(j.mines||[{id:'m1',name:'Můj rozvrh',days:j.days}]);mergeKnown(j.known);$('pfPin').value='';
+    setPers(j.mines||[{id:'m1',name:'Můj rozvrh',days:j.days}]);mergeKnown(j.known);pruneKnown();$('pfPin').value='';
     setRO();$('pfDlg').close();
     if(stripped)note('Profil je vytvořený. Obrázky z dosavadních osobních bloků se do něj nepřenesly, nahraj je znovu.');
   }catch(e){err('Nepodařilo se spojit se serverem.');}
@@ -969,9 +975,12 @@ function schDraw(){
     const a=document.createElement('a');a.href=urlFor(x.t);a.textContent=x.name+(x.t===T?' (otevřeno)':'');
     r.append(a);
     if(x.t){
-      r.append(mkb('Smazat',()=>deleteShared(x),'danger'));
-      const rm=mkb('×',()=>{forget(x.t);schDraw();},'x');rm.title='Odebrat jen ze seznamu (rozvrh zůstane)';rm.setAttribute('aria-label',rm.title);
-      r.append(rm);
+      const rm=mkb('Odebrat',()=>{
+        if(!confirm('Odebrat „'+x.name+'“ jen z tvého seznamu? Rozvrh zůstane ostatním a kdykoli ho můžeš znovu otevřít přes odkaz.'))return;
+        forget(x.t);if(x.t===T){location.href=base;return;}schDraw();drawSwitch();
+      });
+      rm.title='Odebere rozvrh jen z tvého seznamu, ostatním zůstane';
+      r.append(rm,mkb('Smazat pro všechny',()=>deleteShared(x),'danger'));
     }
     list.append(r);
   });
@@ -1049,6 +1058,19 @@ $('joinBtn2').onclick=()=>joinByLink($('joinIn2'),$('joinErr2'),$('joinBtn2'));
 $('joinIn2').addEventListener('keydown',e=>{if(e.key==='Enter')$('joinBtn2').click();});
 $('schBtn').onclick=()=>{$('nsErr').textContent='';$('nsDone').hidden=true;schDraw();sch.showModal();};
 $('schClose').onclick=()=>sch.close();
+/* rozvrh, který někdo smazal, zmizí ze seznamu i tomu, kdo ho měl uložený */
+async function pruneKnown(){
+  const l=knownList();if(!l.length)return;
+  const gone=[];
+  await Promise.all(l.map(async x=>{
+    try{const r=await fetch('/api/schedule?t='+encodeURIComponent(x.t),{cache:'no-store'});if(r.status===404)gone.push(x.t);}catch(e){}
+  }));
+  if(!gone.length)return;
+  setKnown(knownList().filter(x=>!gone.includes(x.t)),true);
+  drawSwitch();if(sch.open)schDraw();if(!T&&view==='shared')drawKnownHere();
+}
+pruneKnown();
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pruneKnown();});
 $('nsCreate').onclick=async()=>{
   const name=$('nsName').value.trim(),pwd=$('nsPw').value,err=t=>{$('nsErr').textContent=t;};
   err('');$('nsDone').hidden=true;
