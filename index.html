@@ -872,6 +872,7 @@ $('pfOutBtn').onclick=()=>{
 /* ---------- Více rozvrhů ---------- */
 const sch=$('schDlg'),base=location.origin+location.pathname;
 const urlFor=t=>t?base+'?t='+t:base;
+if(T){try{localStorage.setItem(KEY+'-last',T);}catch(e){}}
 const knownList=()=>{try{return JSON.parse(localStorage.getItem(KEY+'-known'))||[];}catch(e){return [];}};
 function setKnown(l,sync){
   l=l.slice(0,50);
@@ -999,7 +1000,15 @@ function drawSwitch(){
   };
   g.append(
     gb('mine','Osobní',()=>{if(T){location.href=base;return;}view='mine';setRO();}),
-    gb('shared','Sdílené',()=>{if(!T){view='shared';setRO();}})
+    gb('shared','Sdílené',()=>{
+      if(T)return;
+      const l=knownList();
+      if(l.length){   /* otevře naposledy otevřený sdílený rozvrh, jinak první v seznamu */
+        let last=null;try{last=localStorage.getItem(KEY+'-last');}catch(e){}
+        location.href=urlFor((l.find(x=>x.t===last)||l[0]).t);return;
+      }
+      view='shared';setRO();
+    })
   );
   const box=$('sw');box.textContent='';
   if(grp==='mine'){
