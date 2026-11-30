@@ -1,10 +1,9 @@
-// Sdílené rozvrhy s vlastním odkazem a nepovinným heslem (?t=odkaz). Společný hlavní rozvrh pro všechny už není.
-// Rozvrh bez hesla (bez hash) může upravovat každý s odkazem, přejmenovat/smazat ho jde jen přes správce.
+// Osobní profily (jméno + PIN): ukládá osobní rozvrh a obrázky k němu. Data jsou ve stejné databázi Redis.
 const crypto = require('crypto');
 const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-const SLUG_RE = /^[a-z0-9]{6}$/;
-const MAX_SCHEDULES = 100;
+const ADMIN = (process.env.ADMIN_NAME || 'kiki').trim().toLowerCase();
+const NAME_RE = /^[\p{L}\p{N} ._-]{2,30}$/u;
 
 async function redis(cmd) {
   const r = await fetch(URL_, {
@@ -17,7 +16,7 @@ async function redis(cmd) {
   return j.result;
 }
 
-const hash = (pw, salt) => crypto.pbkdf2Sync(pw, salt, 60000, 32, 'sha256').toString('hex');
+const hash = (pin, salt) => crypto.pbkdf2Sync(pin, salt, 60000, 32, 'sha256').toString('hex');
 const same = (a, b) => {
   const x = Buffer.from(a), y = Buffer.from(b);
   return x.length === y.length && crypto.timingSafeEqual(x, y);
@@ -29,120 +28,94 @@ const validDates = o =>
   !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length <= 500 &&
   Object.entries(o).every(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && v && Array.isArray(v.blocks) && v.blocks.length <= 60) &&
   JSON.stringify(o).length < 150000;
-const validName = n => typeof n === 'string' && n.trim().length >= 2 && n.trim().length <= 40;
-const validPw = p => typeof p === 'string' && p.length >= 4 && p.length <= 40;
-const newSlug = () => {
-  const a = 'abcdefghijklmnopqrstuvwxyz0123456789';
-  return [...crypto.randomBytes(6)].map(x => a[x % 36]).join('');
-};
-async function loadSch(t) {
-  const v = await redis(['GET', 'sch:' + t]);
-  return v ? JSON.parse(v) : null;
-}
-async function countSch() {
-  let cursor = '0', n = 0;
-  do {
-    const r = await redis(['SCAN', cursor, 'MATCH', 'sch:*', 'COUNT', '200']);
-    cursor = String(r[0]);
-    n += r[1].length;
-  } while (cursor !== '0' && n < MAX_SCHEDULES);
-  return n;
-}
+// seznam sdílených rozvrhů, které uživatel vytvořil nebo otevřel přes odkaz: [{t, name}]
+const cleanKnown = k =>
+  (Array.isArray(k) ? k : [])
+    .filter(x => x && /^[a-z0-9]{6}$/.test(x.t) && typeof x.name === 'string')
+    .filter((x, i, a) => a.findIndex(y => y.t === x.t) === i)
+    .slice(0, 50)
+    .map(x => ({ t: x.t, name: x.name.trim().slice(0, 40) }));
 
 module.exports = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   try {
     if (!URL_ || !TOKEN) return res.status(500).json({ error: 'Chybí připojení k databázi (Storage).' });
-
-    if (req.method === 'GET') {
-      const t = String((req.query && req.query.t) || '');
-      if (t) {
-        res.setHeader('Cache-Control', 'public, s-maxage=10, stale-while-revalidate=20');
-        if (!SLUG_RE.test(t)) return res.status(404).json({ error: 'Rozvrh neexistuje.' });
-        const p = await loadSch(t);
-        if (!p) return res.status(404).json({ error: 'Rozvrh neexistuje.' });
-        return res.status(200).json({ name: p.name, days: p.days, dates: p.dates || {}, updated: p.updated || 0, protected: !!p.hash });
-      }
-      return res.status(404).json({ error: 'Rozvrh neexistuje.' });
-    }
-
-    res.setHeader('Cache-Control', 'no-store');
     if (req.method !== 'POST') return res.status(405).json({ error: 'Metoda není podporována.' });
-    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
-    const t = String(body.t || '');
 
-    // nový rozvrh
-    if (body.action === 'create') {
-      if (!validName(body.name)) return res.status(400).json({ error: 'Název musí mít 2 až 40 znaků.' });
-      const pwd = body.password == null ? '' : body.password;
-      if (pwd !== '' && !validPw(pwd)) return res.status(400).json({ error: 'Heslo musí mít 4 až 40 znaků, nebo ho nech prázdné.' });
-      if ((await countSch()) >= MAX_SCHEDULES) return res.status(429).json({ error: 'Je dosažen limit počtu rozvrhů.' });
-      let slug = newSlug();
-      while (await redis(['GET', 'sch:' + slug])) slug = newSlug();
-      const updated = Date.now();
-      const p = { name: body.name.trim(), days: [[], [], [], [], [], [], []], dates: {}, updated };
-      if (pwd) {
-        p.salt = crypto.randomBytes(16).toString('hex');
-        p.hash = hash(pwd, p.salt);
-      }
-      await redis(['SET', 'sch:' + slug, JSON.stringify(p)]);
-      return res.status(200).json({ ok: true, slug, name: p.name, updated });
+    const b = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+    const display = String(b.name || '').trim().replace(/\s+/g, ' ');
+    const name = display.toLowerCase();
+    const pin = String(b.pin || '');
+    if (!NAME_RE.test(name))
+      return res.status(400).json({ error: 'Jméno musí mít 2 až 30 znaků (písmena, čísla, mezera, tečka, pomlčka).' });
+    if (!/^\d{4,8}$/.test(pin)) return res.status(400).json({ error: 'PIN musí mít 4 až 8 číslic.' });
+
+    const key = 'profile:' + name;
+    const failKey = 'fail:' + name;
+    const raw = await redis(['GET', key]);
+    let p = raw ? JSON.parse(raw) : null;
+
+    if (b.action === 'register') {
+      if (p) return res.status(409).json({ error: 'Tohle jméno už existuje. Zvol jiné, nebo se přihlas.' });
+      const salt = crypto.randomBytes(16).toString('hex');
+      p = {
+        display, salt, hash: hash(pin, salt),
+        days: validDays(b.days) ? b.days : [[], [], [], [], [], [], []],
+        dates: validDates(b.dates) ? b.dates : {},
+        known: cleanKnown(b.known),
+      };
+      await redis(['SET', key, JSON.stringify(p)]);
+      return res.status(200).json({ ok: true, name: p.display, days: p.days, dates: p.dates || {}, known: p.known, admin: name === ADMIN });
     }
 
-    // úpravy dalšího rozvrhu
-    if (t) {
-      if (!SLUG_RE.test(t)) return res.status(404).json({ error: 'Rozvrh neexistuje.' });
-      const p = await loadSch(t);
-      if (!p) return res.status(404).json({ error: 'Rozvrh neexistuje.' });
-      if (p.hash) {
-        const failKey = 'fail:sch:' + t;
-        const fails = Number(await redis(['GET', failKey])) || 0;
-        if (fails >= 10) return res.status(429).json({ error: 'Moc nepovedených pokusů. Zkus to za 15 minut.' });
-        if (!same(hash(String(body.password || ''), p.salt), p.hash)) {
-          await redis(['INCR', failKey]);
-          await redis(['EXPIRE', failKey, 900]);
-          return res.status(401).json({ error: 'Špatné heslo.' });
-        }
-        if (fails) await redis(['DEL', failKey]);
-      } else if (body.action === 'delete' || body.action === 'update') {
-        return res.status(403).json({ error: 'Rozvrh bez hesla může přejmenovat nebo smazat jen správce.' });
-      }
+    // všechno ostatní vyžaduje existující profil a správný PIN
+    if (!p) return res.status(401).json({ error: 'Špatné jméno nebo PIN.' });
+    const fails = Number(await redis(['GET', failKey])) || 0;
+    if (fails >= 10) return res.status(429).json({ error: 'Moc nepovedených pokusů. Zkus to za 15 minut.' });
+    if (!same(hash(pin, p.salt), p.hash)) {
+      await redis(['INCR', failKey]);
+      await redis(['EXPIRE', failKey, 900]);
+      return res.status(401).json({ error: 'Špatné jméno nebo PIN.' });
+    }
+    if (fails) await redis(['DEL', failKey]);
 
-      if (body.check) return res.status(200).json({ ok: true, name: p.name });
-
-      if (body.action === 'delete') {
-        await redis(['DEL', 'sch:' + t]);
-        return res.status(200).json({ ok: true });
+    if (b.action === 'login' || b.action === 'load') {
+      // při přihlášení se změní velikost písmen ve zobrazeném jménu (KIKI -> Kiki); jméno samo zůstává stejné
+      if (b.action === 'login' && display !== p.display) {
+        p.display = display;
+        await redis(['SET', key, JSON.stringify(p)]);
       }
-      if (body.action === 'update') {
-        if (body.newName !== undefined) {
-          if (!validName(body.newName)) return res.status(400).json({ error: 'Název musí mít 2 až 40 znaků.' });
-          p.name = body.newName.trim();
-        }
-        if (body.newPassword !== undefined) {
-          if (body.newPassword === '') {
-            delete p.salt;
-            delete p.hash;
-          } else {
-            if (!validPw(body.newPassword)) return res.status(400).json({ error: 'Heslo musí mít 4 až 40 znaků.' });
-            p.salt = crypto.randomBytes(16).toString('hex');
-            p.hash = hash(body.newPassword, p.salt);
-          }
-        }
-        await redis(['SET', 'sch:' + t, JSON.stringify(p)]);
-        return res.status(200).json({ ok: true, name: p.name });
-      }
-      if (!validDays(body.days)) return res.status(400).json({ error: 'Neplatná data.' });
-      if (body.dates !== undefined) {
-        if (!validDates(body.dates)) return res.status(400).json({ error: 'Neplatná data kalendáře.' });
-        p.dates = body.dates;
-      }
-      p.days = body.days;
-      p.updated = Date.now();
-      await redis(['SET', 'sch:' + t, JSON.stringify(p)]);
-      return res.status(200).json({ ok: true, updated: p.updated });
+      return res.status(200).json({ ok: true, name: p.display, days: p.days, dates: p.dates || {}, known: p.known || [], admin: name === ADMIN });
     }
 
-    return res.status(404).json({ error: 'Rozvrh neexistuje.' });
+    if (b.action === 'known') {
+      p.known = cleanKnown(b.known);
+      await redis(['SET', key, JSON.stringify(p)]);
+      return res.status(200).json({ ok: true });
+    }
+
+    if (b.action === 'save') {
+      if (!validDays(b.days)) return res.status(400).json({ error: 'Neplatná data.' });
+      if (b.dates !== undefined) {
+        if (!validDates(b.dates)) return res.status(400).json({ error: 'Neplatná data kalendáře.' });
+        p.dates = b.dates;
+      }
+      p.days = b.days;
+      await redis(['SET', key, JSON.stringify(p)]);
+      return res.status(200).json({ ok: true });
+    }
+
+    if (b.action === 'image') {
+      const d = b.data;
+      if (typeof d !== 'string' || !/^data:image\/(jpeg|png|gif|webp);base64,/.test(d))
+        return res.status(400).json({ error: 'Neplatný obrázek.' });
+      if (d.length > 700000) return res.status(413).json({ error: 'Obrázek je moc velký.' });
+      const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      await redis(['SET', 'img:' + id, d]);
+      return res.status(200).json({ id });
+    }
+
+    return res.status(400).json({ error: 'Neznámá akce.' });
   } catch (e) {
     return res.status(500).json({ error: 'Chyba serveru.' });
   }
