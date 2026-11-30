@@ -22,15 +22,15 @@ html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
 .nos p{color:var(--mute);max-width:460px;margin:0}
 #nsKnown{width:100%;text-align:left;margin-top:8px}
 #nsKnown b{display:block;margin-bottom:4px}
-.sw{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:16px}
-.chip{flex:none;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:11px 16px;margin-bottom:-1px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);font:inherit;font-weight:700;text-decoration:none;cursor:pointer;transition:color .15s,border-color .15s}
+.sw{display:flex;gap:2px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;min-height:46px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.chip{flex:none;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-flex;align-items:center;height:46px;line-height:1.2;padding:0 16px;margin-bottom:-1px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);font:inherit;font-weight:700;text-decoration:none;cursor:pointer;transition:color .15s,border-color .15s}
 .chip:hover{color:var(--ink)}
 .chip svg{vertical-align:-3px;margin-right:7px}
 .chip.mine{--k:var(--accent)}.chip.shared{--k:#b9a4ff}
 .chip.sel{border-bottom-color:var(--k,var(--accent))}
 .chip.sel svg{color:var(--k)}
 .sw .sep{flex:none;width:1px;background:var(--line);margin:8px 8px 9px}
-.ctx{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-4px 0 16px;padding:9px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--k) 45%,var(--line));background:color-mix(in srgb,var(--k) 9%,transparent);font-size:.9rem;color:var(--mute)}
+.ctx{min-height:44px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-4px 0 16px;padding:9px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--k) 45%,var(--line));background:color-mix(in srgb,var(--k) 9%,transparent);font-size:.9rem;color:var(--mute)}
 .ctx.mine{--k:var(--accent)}.ctx.shared{--k:#b9a4ff}
 .ctx b{flex:none;font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:#12141c;background:var(--k);padding:3px 9px;border-radius:99px}
 .ctx span{flex:1;min-width:130px}
@@ -40,7 +40,7 @@ html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
 .lnkin input{flex:1;min-width:0;background:#12141c;border:1px solid var(--line);border-radius:8px;padding:9px 11px}
 .nos .pferr{min-height:0}
 .grp{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--panel);margin-bottom:12px}
-.grp button{display:flex;align-items:center;gap:7px;padding:8px 16px;border:0;border-radius:9px;background:none;color:var(--mute);font:inherit;font-weight:700;cursor:pointer}
+.grp button{display:flex;align-items:center;gap:7px;height:38px;padding:0 16px;border:0;border-radius:9px;background:none;color:var(--mute);font:inherit;font-weight:700;cursor:pointer}
 .grp button.mine{--k:var(--accent)}.grp button.shared{--k:#b9a4ff}
 .grp button.sel{background:color-mix(in srgb,var(--k) 18%,transparent);color:var(--ink)}
 .grp button.sel svg{color:var(--k)}
@@ -729,17 +729,18 @@ function setRO(){
   document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('sel',b.dataset.v===view));
   $('pfOut').hidden=!!profile;$('pfIn').hidden=!profile;$('pfHint').hidden=!(view==='mine'&&!profile);$('loginBtn').textContent=profile?profile.name:'Přihlásit se';
   $('pfWho').textContent=profile?profile.name:'';
-  const mineV=view==='mine',ctx=$('ctx'),showCtx=!none&&!(missing&&!mineV);
+  const mineV=view==='mine',ctx=$('ctx'),showCtx=!none;
   ctx.hidden=!showCtx;ctx.className='ctx '+(mineV?'mine':'shared');ctx.textContent='';
+  note('');
   if(showCtx){
     const bd=document.createElement('b');bd.textContent=mineV?'Osobní':'Sdílený';
     const t=document.createElement('span');
-    t.textContent=mineV?(profile?'Vidíš jen ty':'Jen v tomto prohlížeči'):(canWrite?'Změny vidí všichni s odkazem':'Jen pro čtení');
+    t.textContent=mineV?(profile?'Vidíš jen ty':'Jen v tomto prohlížeči'):(missing?'Tenhle rozvrh neexistuje nebo byl smazán.':canWrite?'Změny vidí všichni s odkazem':'Jen pro čtení');
     const ac=document.createElement('div');ac.className='acts';
     if(mineV){ac.append(mkb('Přejmenovat',renamePers));if(pers.length>1)ac.append(mkb('Smazat',deletePers,'danger'));}
-    else if(T&&canWrite&&locked)ac.append(mkb('Přejmenovat',renameShared));
-    ctx.append(bd,t,ac);note('');
-  }else note(none?'Sdílený rozvrh zatím nemáš otevřený. Vytvoř si ho, nebo otevři odkaz od někoho jiného.':'Tenhle rozvrh neexistuje nebo byl smazán.');
+    else if(T&&canWrite&&locked&&!missing)ac.append(mkb('Přejmenovat',renameShared));
+    ctx.append(bd,t,ac);
+  }
   render();
 }
 $('seg').onclick=e=>{const b=e.target.closest('button');if(b){view=b.dataset.v;setRO();}};
