@@ -47,6 +47,13 @@ const cleanKnown = k =>
     .slice(0, 50)
     .map(x => ({ t: x.t, name: x.name.trim().slice(0, 40) }));
 
+// vyřadí ze seznamu rozvrhy, které už neexistují (někdo je smazal)
+async function pruneKnown(list) {
+  if (!list.length) return list;
+  const vals = await redis(['MGET', ...list.map(x => 'sch:' + x.t)]);
+  return list.filter((x, i) => vals[i]);
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
@@ -90,6 +97,12 @@ module.exports = async (req, res) => {
     if (fails) await redis(['DEL', failKey]);
 
     if (b.action === 'login' || b.action === 'load') {
+      const k0 = Array.isArray(p.known) ? p.known : [];
+      const k1 = await pruneKnown(k0);
+      if (k1.length !== k0.length) {
+        p.known = k1;
+        await redis(['SET', key, JSON.stringify(p)]);
+      }
       // při přihlášení se změní velikost písmen ve zobrazeném jménu (KIKI -> Kiki); jméno samo zůstává stejné
       if (b.action === 'login' && display !== p.display) {
         p.display = display;
