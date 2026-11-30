@@ -25,6 +25,15 @@ html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
 .sw{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:16px}
 .chip{flex:none;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:11px 16px;margin-bottom:-1px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);font:inherit;font-weight:700;text-decoration:none;cursor:pointer;transition:color .15s,border-color .15s}
 .chip:hover{color:var(--ink)}
+.chip svg{vertical-align:-3px;margin-right:7px}
+.chip.mine{--k:var(--accent)}.chip.shared{--k:#b9a4ff}
+.chip.sel{border-bottom-color:var(--k,var(--accent))}
+.chip.sel svg{color:var(--k)}
+.sw .sep{flex:none;width:1px;background:var(--line);margin:8px 8px 9px}
+.ctx{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-4px 0 16px;padding:9px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--k) 45%,var(--line));background:color-mix(in srgb,var(--k) 9%,transparent);font-size:.9rem;color:var(--mute)}
+.ctx.mine{--k:var(--accent)}.ctx.shared{--k:#b9a4ff}
+.ctx b{flex:none;font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:#12141c;background:var(--k);padding:3px 9px;border-radius:99px}
+.ctx span{flex:1;min-width:200px}
 .chip.sel{color:var(--ink);border-bottom-color:var(--accent)}
 .chip.plus{margin-left:auto;color:var(--accent);max-width:none}
 .seg{display:flex;gap:6px;margin-bottom:14px}
@@ -198,6 +207,7 @@ dialog .foot{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
   </section>
   <div class="note" id="note" hidden></div>
   <nav class="sw" id="sw"></nav>
+  <div class="ctx" id="ctx" hidden></div>
   <div class="seg" id="seg" hidden><button data-v="shared" class="sel">Sdílený rozvrh</button><button data-v="mine">Můj rozvrh</button></div>
   <div class="note" id="pfHint" hidden>Bez přihlášení jsou tvé osobní bloky jen v tomto prohlížeči. <button class="btn" id="mineLogin">Přihlásit se</button></div>
   <section class="nos" id="noShared" hidden>
@@ -666,9 +676,16 @@ function setRO(){
   document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('sel',b.dataset.v===view));
   $('pfOut').hidden=!!profile;$('pfIn').hidden=!profile;$('pfHint').hidden=!(view==='mine'&&!profile);$('loginBtn').textContent=profile?profile.name:'Přihlásit se';
   $('pfWho').textContent=profile?profile.name:'';
-  note(none?'Sdílený rozvrh zatím nemáš otevřený. Vytvoř si ho, nebo otevři odkaz od někoho jiného.':missing&&view!=='mine'?'Tenhle rozvrh neexistuje nebo byl smazán.':view==='mine'
-    ?(profile?'Můj rozvrh: uložený v tvém profilu, máš ho na všech zařízeních.':'Můj rozvrh: zatím jen v tomto prohlížeči.')+(T?' Přidá se ke sdílenému a při překrytí má přednost.':'')
-    :canWrite?'Sdílený rozvrh: změny uvidí všichni během několika sekund.':'Sdílený rozvrh jen pro čtení. Pro úpravy klikni na „Odemknout úpravy“.');
+  const msg=none?'Sdílený rozvrh zatím nemáš otevřený. Vytvoř si ho, nebo otevři odkaz od někoho jiného.':missing&&view!=='mine'?'Tenhle rozvrh neexistuje nebo byl smazán.':view==='mine'
+    ?(profile?'Vidíš jen ty. Je uložený v tvém profilu, takže ho máš na všech zařízeních.':'Vidíš jen ty. Zatím je uložený jen v tomto prohlížeči, přihlas se a budeš ho mít všude.')+(T?' Přidá se ke sdílenému a při překrytí má přednost.':'')
+    :(canWrite?'Změny uvidí všichni, kdo mají odkaz, během několika sekund.':'Jen pro čtení. Pro úpravy klikni na „Odemknout úpravy“.');
+  const ctx=$('ctx'),showCtx=!none&&!(missing&&view!=='mine');
+  ctx.hidden=!showCtx;ctx.className='ctx '+(view==='mine'?'mine':'shared');ctx.textContent='';
+  if(showCtx){
+    const b=document.createElement('b');b.textContent=view==='mine'?'Osobní rozvrh':'Sdílený rozvrh';
+    const t=document.createElement('span');t.textContent=(view==='shared'&&schedName?'„'+schedName+'“: ':'')+msg;
+    ctx.append(b,t);note('');
+  }else note(msg);
   render();
 }
 $('seg').onclick=e=>{const b=e.target.closest('button');if(b){view=b.dataset.v;setRO();}};
@@ -704,7 +721,7 @@ function nowCard(){
   const nxt=cur?bl.find(b=>secs(b.start)>=secs(cur.end)):bl.find(b=>secs(b.start)>s);
   let lbl='Dnes',name='',sub='',time='',pct=0,color='#3a4256';
   if(cur){
-    lbl='Právě teď';name=cur.name||'Blok';color=cur.color;time=fmt(secs(cur.end)-s);
+    lbl='Právě teď'+(T?(cur.own?' · můj rozvrh':' · sdílený'+(schedName?': '+schedName:'')):'');name=cur.name||'Blok';color=cur.color;time=fmt(secs(cur.end)-s);
     pct=(s-secs(cur.start))/(secs(cur.end)-secs(cur.start))*100;
     sub=nxt?'Dál: '+(nxt.name||'Blok')+' od '+nxt.start:'Poslední blok dne';
   }else if(nxt){
@@ -854,7 +871,7 @@ async function deleteShared(x){
 function schDraw(){
   const cur=$('schCur');cur.textContent='';
   const h=document.createElement('div');h.innerHTML='<b></b>';
-  h.firstChild.textContent='Právě otevřeno: '+(T?(schedName||'Rozvrh'):'Můj rozvrh');
+  h.firstChild.textContent='Právě otevřeno: '+(T?'sdílený rozvrh „'+(schedName||'Rozvrh')+'“':'můj osobní rozvrh (vidíš ho jen ty)');
   cur.append(h);
   if(T)cur.append(linkRow(urlFor(T)));
   if(T&&canWrite&&locked){
@@ -903,16 +920,23 @@ function schDraw(){
   });
   if(!items.length){const p=document.createElement('p');p.className='hint';p.textContent='Zatím žádné sdílené. Vytvoř nový níže, nebo otevři odkaz, který ti někdo poslal – uloží se sem sám.';list.append(p);}
 }
+const SWICON={
+  mine:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>',
+  shared:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.7 0 4.5 2 4.5 5"/></svg>'
+};
 function drawSwitch(){
   const box=$('sw');box.textContent='';
-  const mk=(label,href,sel)=>{
-    const a=document.createElement('a');a.href=href;a.className='chip'+(sel?' sel':'');a.textContent=label;
+  const mk=(kind,label,href,sel)=>{
+    const a=document.createElement('a');a.href=href;a.className='chip '+kind+(sel?' sel':'');
+    a.innerHTML=SWICON[kind];a.append(document.createTextNode(label));
+    a.title=kind==='mine'?'Můj osobní rozvrh (vidíš ho jen ty)':'Sdílený rozvrh: '+label;
     if(sel)a.setAttribute('aria-current','page');return a;
   };
-  box.append(mk('Můj rozvrh',base,!T));
+  box.append(mk('mine','Můj rozvrh (osobní)',base,!T));
   const l=knownList();
-  l.forEach(x=>box.append(mk(x.t===T&&schedName?schedName:x.name,urlFor(x.t),x.t===T)));
-  if(T&&!l.some(x=>x.t===T))box.append(mk(schedName||'Rozvrh',urlFor(T),true));
+  if(l.length||T){const sp=document.createElement('span');sp.className='sep';box.append(sp);}
+  l.forEach(x=>box.append(mk('shared',x.t===T&&schedName?schedName:x.name,urlFor(x.t),x.t===T)));
+  if(T&&!l.some(x=>x.t===T))box.append(mk('shared',schedName||'Rozvrh',urlFor(T),true));
   const plus=document.createElement('button');plus.className='chip plus';plus.textContent='+ Sdílený rozvrh';
   plus.onclick=()=>$('schBtn').click();box.append(plus);
 }
