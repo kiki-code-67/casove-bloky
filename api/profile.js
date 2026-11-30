@@ -23,6 +23,22 @@ const same = (a, b) => {
 };
 const validDays = d =>
   Array.isArray(d) && d.length === 7 && d.every(Array.isArray) && JSON.stringify(d).length < 150000;
+// osobní rozvrhy uživatele: [{id, name, days}], nejvýš 10. Starší profily mají jen „days“ a berou se jako jeden rozvrh „Můj rozvrh“.
+const EMPTY = () => [[], [], [], [], [], [], []];
+const cleanMines = m => {
+  if (!Array.isArray(m) || m.length < 1 || m.length > 10) return null;
+  const seen = new Set(), out = [];
+  for (const x of m) {
+    if (!x || typeof x.id !== 'string' || !/^[a-z0-9]{2,12}$/.test(x.id) || seen.has(x.id) || !validDays(x.days)) return null;
+    seen.add(x.id);
+    const nm = typeof x.name === 'string' ? x.name.trim().replace(/\s+/g, ' ').slice(0, 30) : '';
+    out.push({ id: x.id, name: nm || 'Rozvrh', days: x.days });
+  }
+  return JSON.stringify(out).length < 900000 ? out : null;
+};
+const getMines = p =>
+  Array.isArray(p.mines) && p.mines.length ? p.mines : [{ id: 'm1', name: 'Můj rozvrh', days: validDays(p.days) ? p.days : EMPTY() }];
+const mineOut = p => { const m = getMines(p); return { mines: m, days: m[0].days }; };
 // seznam sdílených rozvrhů, které uživatel vytvořil nebo otevřel přes odkaz: [{t, name}]
 const cleanKnown = k =>
   (Array.isArray(k) ? k : [])
@@ -55,11 +71,11 @@ module.exports = async (req, res) => {
       const salt = crypto.randomBytes(16).toString('hex');
       p = {
         display, salt, hash: hash(pin, salt),
-        days: validDays(b.days) ? b.days : [[], [], [], [], [], [], []],
+        mines: cleanMines(b.mines) || [{ id: 'm1', name: 'Můj rozvrh', days: validDays(b.days) ? b.days : EMPTY() }],
         known: cleanKnown(b.known),
       };
       await redis(['SET', key, JSON.stringify(p)]);
-      return res.status(200).json({ ok: true, name: p.display, days: p.days, known: p.known, admin: name === ADMIN });
+      return res.status(200).json({ ok: true, name: p.display, ...mineOut(p), known: p.known, admin: name === ADMIN });
     }
 
     // všechno ostatní vyžaduje existující profil a správný PIN
@@ -79,7 +95,7 @@ module.exports = async (req, res) => {
         p.display = display;
         await redis(['SET', key, JSON.stringify(p)]);
       }
-      return res.status(200).json({ ok: true, name: p.display, days: p.days, known: p.known || [], admin: name === ADMIN });
+      return res.status(200).json({ ok: true, name: p.display, ...mineOut(p), known: p.known || [], admin: name === ADMIN });
     }
 
     if (b.action === 'known') {
@@ -89,8 +105,11 @@ module.exports = async (req, res) => {
     }
 
     if (b.action === 'save') {
-      if (!validDays(b.days)) return res.status(400).json({ error: 'Neplatná data.' });
-      p.days = b.days;
+      const ms = cleanMines(b.mines);
+      if (ms) p.mines = ms;
+      else if (validDays(b.days)) { const c = getMines(p); c[0] = { ...c[0], days: b.days }; p.mines = c; }   // starší klient
+      else return res.status(400).json({ error: 'Neplatná data.' });
+      delete p.days;
       await redis(['SET', key, JSON.stringify(p)]);
       return res.status(200).json({ ok: true });
     }
