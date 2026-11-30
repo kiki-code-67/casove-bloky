@@ -50,6 +50,7 @@ dialog h3{font-size:.95rem;margin:14px 0 6px}
 .srow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
 .srow a{flex:1;color:var(--ink);font-weight:700;text-decoration:none;overflow-wrap:anywhere}
 .srow a:hover{text-decoration:underline}
+.srow .danger{color:#b3261c;border-color:#b3261c}
 .now{display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-bottom:18px;background:linear-gradient(135deg,color-mix(in srgb,var(--c,#3a4256) 30%,var(--panel)),var(--panel));transition:background .6s}
 .now-l{flex:1;min-width:200px}
 .now-lbl{font-size:.78rem;text-transform:uppercase;letter-spacing:.09em;color:var(--mute);font-weight:700}
@@ -818,6 +819,38 @@ function linkRow(url){
   const i=document.createElement('input');i.readOnly=true;i.value=url;i.onfocus=()=>i.select();
   d.append(i,mkb('Kopírovat',()=>copyText(url)));return d;
 }
+/* smazání sdíleného rozvrhu ze seznamu: s heslem ho smaže, kdo heslo zná; bez hesla jen správce */
+async function deleteShared(x){
+  const t=x.t,tk=KEY+'-t-'+t;
+  let prot;
+  try{
+    const r=await fetch('/api/schedule?t='+encodeURIComponent(t),{cache:'no-store'});
+    if(r.status===404){alert('Tenhle rozvrh už neexistuje, odebírám ho ze seznamu.');forget(t);schDraw();drawSwitch();return;}
+    if(!r.ok)throw 0;
+    prot=!!(await r.json()).protected;
+  }catch(e){alert('Nepodařilo se spojit se serverem.');return;}
+  const done=()=>{
+    forget(t);try{localStorage.removeItem(tk);localStorage.removeItem(tk+'-pw');}catch(e){}
+    if(t===T){location.href=base;return;}
+    schDraw();drawSwitch();
+  };
+  if(prot){
+    let p=null;try{p=localStorage.getItem(tk+'-pw');}catch(e){}
+    if(!p){p=prompt('Heslo rozvrhu „'+x.name+'“:');if(!p)return;}
+    if(!confirm('Opravdu smazat rozvrh „'+x.name+'“ i s jeho bloky? Smaže se pro všechny a nejde to vrátit.'))return;
+    const r=await fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',t,password:p})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){if(r.status===401)try{localStorage.removeItem(tk+'-pw');}catch(e){}alert(j.error||'Nepodařilo se smazat.');return;}
+    done();
+  }else if(profile&&profile.admin){
+    if(!confirm('Opravdu smazat rozvrh „'+x.name+'“ i s jeho bloky? Smaže se pro všechny a nejde to vrátit.'))return;
+    const r=await aapi({action:'delsch',slug:t});
+    if(!r.ok){alert('Nepodařilo se smazat.');return;}
+    done();
+  }else{
+    alert('Rozvrh „'+x.name+'“ nemá heslo, takže ho může smazat jen správce. Můžeš ho aspoň odebrat ze svého seznamu (×).');
+  }
+}
 function schDraw(){
   const cur=$('schCur');cur.textContent='';
   const h=document.createElement('div');h.innerHTML='<b></b>';
@@ -861,7 +894,11 @@ function schDraw(){
     const r=document.createElement('div');r.className='srow';
     const a=document.createElement('a');a.href=urlFor(x.t);a.textContent=x.name+(x.t===T?' (otevřeno)':'');
     r.append(a);
-    if(x.t)r.append(mkb('×',()=>{forget(x.t);schDraw();},'x'));
+    if(x.t){
+      r.append(mkb('Smazat',()=>deleteShared(x),'danger'));
+      const rm=mkb('×',()=>{forget(x.t);schDraw();},'x');rm.title='Odebrat jen ze seznamu (rozvrh zůstane)';rm.setAttribute('aria-label',rm.title);
+      r.append(rm);
+    }
     list.append(r);
   });
   if(!items.length){const p=document.createElement('p');p.className='hint';p.textContent='Zatím žádné sdílené. Vytvoř nový níže, nebo otevři odkaz, který ti někdo poslal – uloží se sem sám.';list.append(p);}
